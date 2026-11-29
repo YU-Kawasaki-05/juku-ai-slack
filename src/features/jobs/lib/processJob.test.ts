@@ -253,6 +253,25 @@ describe('processJob', () => {
     )
   })
 
+  it('通知関数が throw しても、記録・生徒への定型文・failed は変わらない（印は付けない）', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const db = createMockDb({ maybeSingle: { data: claimedJob({ max_attempts: 1 }), error: null } })
+    const execute = vi.fn(async () => {
+      throw new AiQuotaExceededError()
+    })
+    const { options, notifyFailureFn } = makeOptions(execute)
+    notifyFailureFn.mockRejectedValueOnce(new Error('boom'))
+    const result = await processJob(db, 'job1', options)
+    expect(result).toEqual({ status: 'failed', attempts: 1 })
+    const log = (db.__calls.insert as Array<Record<string, unknown>>).find(
+      (r) => r.error_code === 'AI_QUOTA_EXCEEDED',
+    )
+    expect(log?.internal_message).toBe('AI provider quota or credit exhausted')
+    expect(slackMocks.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ channel: 'C1', text: getUserFacingMessage('AI_QUOTA_EXCEEDED') }),
+    )
+  })
+
   it('成功したジョブでは通知関数を呼ばない', async () => {
     const db = createMockDb({ maybeSingle: { data: claimedJob(), error: null } })
     const { options, notifyFailureFn } = makeOptions(vi.fn(async () => {}))

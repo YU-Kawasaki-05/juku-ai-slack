@@ -20,7 +20,11 @@ import { AppError } from '@shared/lib/errors/AppError'
 import { getUserFacingMessage, isSilentError } from '@shared/lib/errors/userMessages'
 import { logError } from '@features/error-logs'
 import { isAIEnabled } from '@features/kill-switch'
-import { FAILURE_ALERTED_MARK, notifyAnswerFailure } from '@features/failure-alerts'
+import {
+  FAILURE_ALERTED_MARK,
+  notifyAnswerFailure,
+  type NotifyAnswerFailureResult,
+} from '@features/failure-alerts'
 import { processSlackMessagePayloadSchema, type ProcessSlackMessagePayload } from '../types'
 import { executeProcessSlackMessage, type ExecuteContext } from './executeProcessMessage'
 
@@ -209,8 +213,14 @@ export async function processJob(
       attempt_count: usedAttempts,
     })
     // DEC-26: 運用者に #alerts で知らせる。logError より前に呼ぶ（間引きは「通知済み」の印つきの
-    // 過去ログで数えるため、今回のログに印を付けるかを先に決める）。投げない・Slack 側にタイムアウトあり
-    const alert = await notifyFailureFn(db, { code })
+    // 過去ログで数えるため、今回のログに印を付けるかを先に決める）。Slack 側にタイムアウトあり。
+    // 通知は付帯処理なので、万一 throw しても記録と生徒への定型文は必ず続ける
+    let alert: NotifyAnswerFailureResult = { notified: false }
+    try {
+      alert = await notifyFailureFn(db, { code })
+    } catch (err) {
+      console.error('[processJob] failure alert threw:', err instanceof Error ? err.message : String(err))
+    }
     const failureMessage = lastError instanceof Error ? lastError.message : String(lastError)
     await logError(db, {
       code,
