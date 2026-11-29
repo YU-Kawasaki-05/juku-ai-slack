@@ -22,6 +22,7 @@ import {
   THINKING_REACTION,
 } from '@shared/lib/constants'
 import {
+  AiQuotaExceededError,
   AiRateLimitedError,
   AiTimeoutError,
   ConfigurationError,
@@ -30,6 +31,7 @@ import {
   TokenBudgetExceededError,
 } from '@shared/lib/errors/AppError'
 import { getUserFacingMessage } from '@shared/lib/errors/userMessages'
+import { FAILURE_ALERTED_MARK } from '@features/failure-alerts'
 import type { ProcessSlackMessagePayload } from '../types'
 import type { ExecuteContext } from './executeProcessMessage'
 
@@ -58,6 +60,8 @@ function makeOptions(
   const addReactionFn = vi.fn(reactionOverrides.add ?? (async () => ({ ok: true })))
   const removeReactionFn = vi.fn(reactionOverrides.remove ?? (async () => ({ ok: true })))
   const sleep = vi.fn(async () => {})
+  // 既定は「通知しなかった」。#alerts 通知の中身は failure-alerts 側のテストで見る
+  const notifyFailureFn = vi.fn(async () => ({ notified: false, reason: 'no_channel' as const }))
   return {
     options: {
       execute: execute as never,
@@ -65,10 +69,12 @@ function makeOptions(
       clock,
       addReactionFn: addReactionFn as never,
       removeReactionFn: removeReactionFn as never,
+      notifyFailureFn: notifyFailureFn as never,
     },
     addReactionFn,
     removeReactionFn,
     sleep,
+    notifyFailureFn,
   }
 }
 
@@ -190,6 +196,95 @@ describe('processJob', () => {
     expect(slackMocks.postMessage).toHaveBeenCalledWith(
       expect.objectContaining({ channel: 'C1', text: getUserFacingMessage('AI_RATE_LIMITED') }),
     )
+  })
+
+  // --- DEC-26: 回答の最終失敗を #alerts に知らせる ---
+  it('最終失敗で通知関数をエラーコードつきで1回呼ぶ（DEC-26）', async () => {
+    const db = createMockDb({ maybeSingle: { data: claimedJob({ max_attempts: 2 }), error: null } })
+    const execute = vi.fn(async () => {
+      throw new AiTimeoutError()
+    })
+    const { options, notifyFailureFn } = makeOptions(execute)
+    await processJob(db, 'job1', options)
+    expect(notifyFailureFn).toHaveBeenCalledOnce()
+    expect(notifyFailureFn).toHaveBeenCalledWith(db, { code: 'AI_TIMEOUT' })
+  })
+
+  it('通知できたら、エラーログの internal_message の先頭に通知済みの印を付ける（DEC-26 の間引き）', async () => {
+    const db = createMockDb({ maybeSingle: { data: claimedJob({ max_attempts: 1 }), error: null } })
+    const execute = vi.fn(async () => {
+      throw new AiQuotaExceededError()
+    })
+    const { options, notifyFailureFn } = makeOptions(execute)
+    notifyFailureFn.mockResolvedValueOnce({ notified: true } as never)
+    await processJob(db, 'job1', options)
+    const log = (db.__calls.insert as Array<Record<string, unknown>>).find(
+      (r) => r.error_code === 'AI_QUOTA_EXCEEDED',
+    )
+    expect(log?.internal_message).toBe(`${FAILURE_ALERTED_MARK}AI provider quota or credit exhausted`)
+    expect(log?.severity).toBe('error')
+  })
+
+  it('通知しなかった（間引き・未設定・投稿失敗）ときは印を付けない', async () => {
+    const db = createMockDb({ maybeSingle: { data: claimedJob({ max_attempts: 1 }), error: null } })
+    const execute = vi.fn(async () => {
+      throw new AiQuotaExceededError()
+    })
+    const { options } = makeOptions(execute)
+    await processJob(db, 'job1', options)
+    const log = (db.__calls.insert as Array<Record<string, unknown>>).find(
+      (r) => r.error_code === 'AI_QUOTA_EXCEEDED',
+    )
+    expect(log?.internal_message).toBe('AI provider quota or credit exhausted')
+  })
+
+  it('残高切れはリトライせず1回で打ち切り、生徒には定型文を返す（DEC-26）', async () => {
+    const db = createMockDb({ maybeSingle: { data: claimedJob({ max_attempts: 3 }), error: null } })
+    const execute = vi.fn(async () => {
+      throw new AiQuotaExceededError()
+    })
+    const { options, sleep } = makeOptions(execute)
+    const result = await processJob(db, 'job1', options)
+    expect(execute).toHaveBeenCalledOnce()
+    expect(sleep).not.toHaveBeenCalled()
+    expect(result).toEqual({ status: 'failed', attempts: 1 })
+    expect(slackMocks.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ channel: 'C1', text: getUserFacingMessage('AI_QUOTA_EXCEEDED') }),
+    )
+  })
+
+  it('通知関数が throw しても、記録・生徒への定型文・failed は変わらない（印は付けない）', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const db = createMockDb({ maybeSingle: { data: claimedJob({ max_attempts: 1 }), error: null } })
+    const execute = vi.fn(async () => {
+      throw new AiQuotaExceededError()
+    })
+    const { options, notifyFailureFn } = makeOptions(execute)
+    notifyFailureFn.mockRejectedValueOnce(new Error('boom'))
+    const result = await processJob(db, 'job1', options)
+    expect(result).toEqual({ status: 'failed', attempts: 1 })
+    const log = (db.__calls.insert as Array<Record<string, unknown>>).find(
+      (r) => r.error_code === 'AI_QUOTA_EXCEEDED',
+    )
+    expect(log?.internal_message).toBe('AI provider quota or credit exhausted')
+    expect(slackMocks.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ channel: 'C1', text: getUserFacingMessage('AI_QUOTA_EXCEEDED') }),
+    )
+  })
+
+  it('成功したジョブでは通知関数を呼ばない', async () => {
+    const db = createMockDb({ maybeSingle: { data: claimedJob(), error: null } })
+    const { options, notifyFailureFn } = makeOptions(vi.fn(async () => {}))
+    await processJob(db, 'job1', options)
+    expect(notifyFailureFn).not.toHaveBeenCalled()
+  })
+
+  it('kill_switch で停止中（AI_PAUSED）のジョブでは通知関数を呼ばない（意図した停止）', async () => {
+    killSwitch.isAIEnabled.mockResolvedValue(false)
+    const db = createMockDb({ maybeSingle: { data: claimedJob(), error: null } })
+    const { options, notifyFailureFn } = makeOptions(vi.fn(async () => {}))
+    await processJob(db, 'job1', options)
+    expect(notifyFailureFn).not.toHaveBeenCalled()
   })
 
   it('最終失敗がサイレントエラーなら Slack に返信しない', async () => {

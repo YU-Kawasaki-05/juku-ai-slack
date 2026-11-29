@@ -6,6 +6,7 @@ import {
   SlackEventDuplicateError,
   LowConfidenceSkipError,
   AiRateLimitedError,
+  AiQuotaExceededError,
   AiTimeoutError,
   AiResponseFailedError,
   ConfigurationError,
@@ -51,6 +52,8 @@ describe('retryable の分類（A-11）', () => {
     ['SLACK_POST_FAILED', new SlackPostFailedError()],
     // 入力が長すぎる／設定不備／対応外ファイルは再試行で結果が変わらない
     ['TOKEN_BUDGET_EXCEEDED', new TokenBudgetExceededError()],
+    // 残高切れは足すまで直らない（DEC-26。混雑の 429 と違いリトライを空費しない）
+    ['AI_QUOTA_EXCEEDED', new AiQuotaExceededError()],
     ['設定不備', new ConfigurationError('LLM_MODEL_DEFAULT が未設定です')],
     ['IMAGE_TOO_LARGE', new ImageTooLargeError(30_000_000)],
     ['UNSUPPORTED_FILE_TYPE', new UnsupportedFileTypeError('application/pdf')],
