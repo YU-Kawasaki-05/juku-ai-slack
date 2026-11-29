@@ -3,8 +3,8 @@
  * 入力: Supabase クライアント, jobId, options（テスト用の依存注入）
  * 出力: 処理結果 { status }
  * 例外: claim 時の DB エラーのみ伝播。実行失敗は内部でリトライ/failed 化
- * 依存: jobs テーブル, executeProcessSlackMessage, Slack reactions, logError
- * 副作用: jobs 行更新, Slack リアクション付与/削除, 失敗時 ai_error_logs 記録
+ * 依存: jobs テーブル, executeProcessSlackMessage, Slack reactions, logError, notifyAnswerFailure
+ * 副作用: jobs 行更新, Slack リアクション付与/削除, 失敗時 ai_error_logs 記録と #alerts 通知（DEC-26）
  * セキュリティ: payload は Zod 検証。person_id は channel_id 解決済みの値のみ
  * @implements FR-04, FR-01, AC-04-02, AC-04-03, AC-04-04, AC-01-06
  */
@@ -20,6 +20,7 @@ import { AppError } from '@shared/lib/errors/AppError'
 import { getUserFacingMessage, isSilentError } from '@shared/lib/errors/userMessages'
 import { logError } from '@features/error-logs'
 import { isAIEnabled } from '@features/kill-switch'
+import { FAILURE_ALERTED_MARK, notifyAnswerFailure } from '@features/failure-alerts'
 import { processSlackMessagePayloadSchema, type ProcessSlackMessagePayload } from '../types'
 import { executeProcessSlackMessage, type ExecuteContext } from './executeProcessMessage'
 
@@ -40,6 +41,7 @@ export interface ProcessJobOptions {
   clock?: () => string
   addReactionFn?: typeof addReaction
   removeReactionFn?: typeof removeReaction
+  notifyFailureFn?: typeof notifyAnswerFailure
 }
 
 const defaultSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -92,6 +94,7 @@ export async function processJob(
   const clock = options.clock ?? defaultClock
   const addReactionFn = options.addReactionFn ?? addReaction
   const removeReactionFn = options.removeReactionFn ?? removeReaction
+  const notifyFailureFn = options.notifyFailureFn ?? notifyAnswerFailure
 
   // claim: pending のものだけを processing にする（原子的）。AC-04-02 / AC-04-04
   const { data: claimed, error: claimError } = await db
@@ -205,10 +208,14 @@ export async function processJob(
       error_code: code,
       attempt_count: usedAttempts,
     })
+    // DEC-26: 運用者に #alerts で知らせる。logError より前に呼ぶ（間引きは「通知済み」の印つきの
+    // 過去ログで数えるため、今回のログに印を付けるかを先に決める）。投げない・Slack 側にタイムアウトあり
+    const alert = await notifyFailureFn(db, { code })
+    const failureMessage = lastError instanceof Error ? lastError.message : String(lastError)
     await logError(db, {
       code,
       severity: 'error',
-      internalMessage: lastError instanceof Error ? lastError.message : String(lastError),
+      internalMessage: alert.notified ? `${FAILURE_ALERTED_MARK}${failureMessage}` : failureMessage,
       personId: payload.personId,
       channelId: payload.channelId,
       threadTs: payload.threadTs,

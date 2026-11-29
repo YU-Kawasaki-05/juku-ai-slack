@@ -3,7 +3,8 @@
  *       （OpenRouter / DeepSeek / OpenAI など baseURL 切替で共通利用）
  * 入力: apiKey, baseURL / generate(params)
  * 出力: LlmResult
- * 例外: レート制限→AiRateLimitedError / タイムアウト→AiTimeoutError / その他→AiResponseFailedError
+ * 例外: 残高切れ・利用上限→AiQuotaExceededError / レート制限→AiRateLimitedError /
+ *       タイムアウト→AiTimeoutError / その他→AiResponseFailedError
  * 依存: openai npm SDK
  * 副作用: 外部 LLM API 呼び出し
  * セキュリティ: API キーはサーバー環境変数のみ。応答をそのまま Slack に出す前に呼び出し側で整形
@@ -11,6 +12,7 @@
  */
 import OpenAI from 'openai'
 import {
+  AiQuotaExceededError,
   AiRateLimitedError,
   AiTimeoutError,
   AiResponseFailedError,
@@ -181,14 +183,42 @@ export function mapOpenAiError(err: unknown): Error {
   if (
     err instanceof AiResponseFailedError ||
     err instanceof AiRateLimitedError ||
+    err instanceof AiQuotaExceededError ||
     err instanceof AiTimeoutError
   ) {
     return err
   }
   // タイムアウトは name/status が付かない実装があるため instanceof で判定（openai v6 で確認済み）
   if (err instanceof OpenAI.APIConnectionTimeoutError) return new AiTimeoutError()
+  // 429 の判定より先に見る（OpenAI の残高切れは 429 で返るため、混雑と取り違えてリトライを空費する）
+  if (isQuotaExceeded(err)) return new AiQuotaExceededError(err)
   const status = (err as { status?: number })?.status
   if (status === 429) return new AiRateLimitedError(err)
   if (status === 408) return new AiTimeoutError()
   return new AiResponseFailedError(err)
+}
+
+const QUOTA_ERROR_CODE = 'insufficient_quota'
+
+/**
+ * 残高切れ・利用上限か。
+ * - 402 Payment Required（OpenRouter・DeepSeek などが残高不足で返す）
+ * - 429 のうち code / type が insufficient_quota のもの（OpenAI。openai v6 の APIError は
+ *   本文の error.code / error.type を err.code / err.type にも写す）
+ * message の照合は 429 のときだけの保険。広い語（credit・billing など）は通常の失敗を誤って拾うので使わない
+ */
+export function isQuotaExceeded(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false
+  const e = err as {
+    status?: unknown
+    code?: unknown
+    type?: unknown
+    message?: unknown
+    error?: { code?: unknown; type?: unknown } | null
+  }
+  if (e.status === 402) return true
+  if (e.status !== 429) return false
+  const markers = [e.code, e.type, e.error?.code, e.error?.type]
+  if (markers.includes(QUOTA_ERROR_CODE)) return true
+  return typeof e.message === 'string' && /insufficient_quota|exceeded your current quota/i.test(e.message)
 }
