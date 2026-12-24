@@ -252,7 +252,8 @@ export function renderPlotSvg(fig: PlotFigure): string {
       `<line x1="${n(axisX)}" y1="${n(bottom)}" x2="${n(axisX)}" y2="${n(f.top - 10)}" stroke="#222222" stroke-width="2" marker-end="url(#arrow-black)"/>`,
     )
   }
-  out.push(haloText(right + 16, axisY + 6, fig.xLabel || 'x', { size: 18 }))
+  // 軸の名前は、矢印の先の左上に右寄せで置く（長い名前でも図の右端で切れない）
+  out.push(haloText(right + 14, axisY - 10, fig.xLabel || 'x', { size: 18, anchor: 'end' }))
   if (!onlyX) out.push(haloText(axisX + 8, f.top - 4, fig.yLabel || 'y', { size: 18 }))
 
   const originShown = !onlyX && x0 <= 0 && 0 <= x1 && y0 <= 0 && 0 <= y1
@@ -369,7 +370,10 @@ export function renderPlotSvg(fig: PlotFigure): string {
     out.push(haloText(at.x, my - 8, s.label, { size: 17, anchor: at.anchor, color: COLOR_HEX[s.color ?? 'black'] }))
   }
 
-  // 点
+  // 点（ラベルは、先に置いたラベルと重なるなら、点の下・さらに上下へずらす）
+  const placed: Array<{ x1: number; x2: number; y1: number; y2: number }> = []
+  const overlaps = (b: { x1: number; x2: number; y1: number; y2: number }) =>
+    placed.some((q) => b.x1 < q.x2 && q.x1 < b.x2 && b.y1 < q.y2 && q.y1 < b.y2)
   for (const p of fig.points ?? []) {
     if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue
     const hex = COLOR_HEX[p.color ?? 'black']
@@ -377,8 +381,19 @@ export function renderPlotSvg(fig: PlotFigure): string {
     const cy = f.sy(p.y)
     out.push(`<circle cx="${n(cx)}" cy="${n(cy)}" r="5.5" fill="${p.hollow ? '#ffffff' : hex}" stroke="${hex}" stroke-width="2.5"/>`)
     if (p.label) {
-      const at = placeRight(cx, p.label, 17)
-      out.push(haloText(at.x, cy - 9, p.label, { size: 17, anchor: at.anchor, color: hex }))
+      const size = 17
+      const at = placeRight(cx, p.label, size)
+      const w = textWidth(p.label, size)
+      const left = at.anchor === 'end' ? at.x - w : at.x
+      let box = { x1: left, x2: left + w, y1: 0, y2: 0 }
+      let baseline = cy - 9
+      for (const dy of [-9, 24, -33, 48]) {
+        baseline = cy + dy
+        box = { ...box, y1: baseline - size, y2: baseline + 3 }
+        if (!overlaps(box)) break
+      }
+      placed.push(box)
+      out.push(haloText(at.x, baseline, p.label, { size, anchor: at.anchor, color: hex }))
     }
   }
 

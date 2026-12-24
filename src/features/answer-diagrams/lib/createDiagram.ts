@@ -143,7 +143,8 @@ export async function createDiagram(
       if (d.draw !== true) return { status: 'skipped', reason: 'not_needed', calls }
       what = typeof d.what === 'string' ? d.what.slice(0, 300) : ''
     } catch {
-      return { status: 'skipped', reason: 'decide_unparsable', calls }
+      // JSON としては壊れていても、"draw": true とはっきり書いてあれば描く（中身は描く役に任せる）
+      if (!/"draw"\s*:\s*true/.test(decided.text)) return { status: 'skipped', reason: 'decide_unparsable', calls }
     }
 
     // 2. 描く → 描画 → 確かめる（最大2回）

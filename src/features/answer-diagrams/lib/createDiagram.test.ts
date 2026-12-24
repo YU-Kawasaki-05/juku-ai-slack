@@ -108,6 +108,18 @@ describe('createDiagram', () => {
     expect(out.status).toBe('created')
   })
 
+  it('判断役の JSON が壊れていても "draw": true と書いてあれば描く', async () => {
+    const { llm } = llmFrom([reply('描きます {"draw": true, "what": "交点" ここで切れた'), reply(SPEC), reply('{"ok": true}')])
+    const out = await createDiagram(llm, input, models, opts())
+    expect(out.status).toBe('created')
+  })
+
+  it('判断役の答えが読めず draw も無ければ描かない', async () => {
+    const { llm } = llmFrom([reply('よく分かりません')])
+    const out = await createDiagram(llm, input, models, opts())
+    expect(out.status).toBe('skipped')
+  })
+
   it('締め切りが近ければ呼ばない', async () => {
     const { llm, calls } = llmFrom([])
     const out = await createDiagram(llm, input, models, opts({ deadline: Date.now() + 20_000 }))

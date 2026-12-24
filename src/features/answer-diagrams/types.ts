@@ -16,13 +16,15 @@ const range = z
   .tuple([coord, coord])
   .refine(([a, b]) => a < b && b - a >= 1e-6, '範囲は小さい方から大きい方へ・幅は 1e-6 以上')
 const label = z.string().trim().min(1).max(MAX_LABEL)
+/** 任意のラベル。AI がよく出す空文字・空白だけは「無し」として扱う（それだけで図全体を捨てない） */
+const optLabel = z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), label.optional())
 const color = z.enum(DIAGRAM_COLORS)
 const expr = z.string().trim().min(1).max(200)
 
 const functionSchema = z.object({
   expr,
   domain: range.optional(),
-  label: label.optional(),
+  label: optLabel,
   color: color.optional(),
   dashed: z.boolean().optional(),
 })
@@ -31,7 +33,7 @@ const parametricSchema = z.object({
   x: expr,
   y: expr,
   tRange: range,
-  label: label.optional(),
+  label: optLabel,
   color: color.optional(),
   dashed: z.boolean().optional(),
 })
@@ -39,7 +41,7 @@ const parametricSchema = z.object({
 const pointSchema = z.object({
   x: coord,
   y: coord,
-  label: label.optional(),
+  label: optLabel,
   color: color.optional(),
   hollow: z.boolean().optional(),
 })
@@ -47,7 +49,7 @@ const pointSchema = z.object({
 const segmentSchema = z.object({
   from: z.tuple([coord, coord]),
   to: z.tuple([coord, coord]),
-  label: label.optional(),
+  label: optLabel,
   color: color.optional(),
   dashed: z.boolean().optional(),
   arrow: z.boolean().optional(),
@@ -75,7 +77,7 @@ const arcSchema = z.object({
   r: coord.refine((v) => v > 0, '半径は正'),
   from: finite.refine((v) => Math.abs(v) <= 720, '角度は ±720 度まで'),
   to: finite.refine((v) => Math.abs(v) <= 720, '角度は ±720 度まで'),
-  label: label.optional(),
+  label: optLabel,
   color: color.optional(),
 })
 
@@ -89,11 +91,11 @@ const textSchema = z.object({
 export const plotFigureSchema = z
   .object({
     kind: z.literal('plot').optional(),
-    title: label.optional(),
+    title: optLabel,
     xRange: range,
     yRange: range,
-    xLabel: z.string().trim().max(20).optional(),
-    yLabel: z.string().trim().max(20).optional(),
+    xLabel: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.string().trim().max(20).optional()),
+    yLabel: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.string().trim().max(20).optional()),
     aspect: z.enum(['auto', 'equal']).optional(),
     /** 'pi' は x 軸の目盛りを π/6・π/4・π/2 などの倍数で書く（三角関数のグラフ用） */
     xTicks: z.enum(['auto', 'pi']).optional(),

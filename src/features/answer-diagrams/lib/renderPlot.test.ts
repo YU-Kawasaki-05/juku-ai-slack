@@ -96,6 +96,18 @@ describe('renderPlotSvg', () => {
     expect(svg).toMatch(/text-anchor="end" fill="#222222">外れ値 106</)
   })
 
+  it('長い軸の名前は右寄せで、図の右端からはみ出さない', () => {
+    const svg = renderPlotSvg(fig({ kind: 'plot', xLabel: '温度 t［℃］', xRange: [0, 100], yRange: [0, 1] }))
+    expect(svg).toMatch(/text-anchor="end" fill="#222222">温度 t［℃］</)
+  })
+
+  it('近い点のラベルは重ならないよう上下にずらす', () => {
+    const svg = renderPlotSvg(fig({ kind: 'plot', xRange: [100, 110], yRange: [0, 2], points: [{ x: 105, y: 1, label: '105' }, { x: 105.3, y: 1, label: '106' }] }))
+    const ys = [...svg.matchAll(/y="([\d.]+)" font-size="17"[^>]*fill="#222222">(105|106)</g)].map((m) => Number(m[1]))
+    expect(ys).toHaveLength(2)
+    expect(ys[0]).not.toBe(ys[1])
+  })
+
   it('制御文字・XML に入れられない文字は落とす', () => {
     const svg = renderPlotSvg(fig({ kind: 'plot', xRange: [0, 1], yRange: [0, 1], texts: [{ x: 0.5, y: 0.5, text: 'a\u0000b\u0007c\uffffd\ud800e' }] }))
     expect(svg).toContain('>abcde<')
@@ -108,6 +120,18 @@ describe('renderPlotSvg', () => {
 })
 
 describe('plotFigureSchema', () => {
+  it('空のラベル・題・軸の名前は「無し」として通す（それだけで図を捨てない）', () => {
+    const r = plotFigureSchema.safeParse({
+      kind: 'plot', title: '', xLabel: ' ', xRange: [0, 1], yRange: [0, 1],
+      points: [{ x: 0.5, y: 0.5, label: '' }], segments: [{ from: [0, 0], to: [1, 1], label: '  ' }],
+    })
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.title).toBeUndefined()
+      expect(r.data.points?.[0].label).toBeUndefined()
+    }
+  })
+
   it('範囲が逆・曲線が多すぎるものは通さない', () => {
     expect(plotFigureSchema.safeParse({ kind: 'plot', xRange: [1, 0], yRange: [0, 1] }).success).toBe(false)
     const many = Array.from({ length: 9 }, () => ({ expr: 'x' }))
