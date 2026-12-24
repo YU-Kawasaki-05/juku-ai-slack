@@ -11,6 +11,14 @@ import { ExprError } from './safeExpr'
 const fig = (f: unknown): PlotFigure => plotFigureSchema.parse(f)
 
 describe('renderPlotSvg', () => {
+  it('箱ひげ図: 同じ値の外れ値は1つの点にまとめ、個数をラベルに付ける', () => {
+    const svg = renderPlotSvg(fig({ kind: 'plot', xRange: [0, 32], yRange: [0, 2], axes: 'x', boxplots: [{ y: 1, data: [1, 2, 3, 4, 5, 6, 7, 8, 30, 30] }] }))
+    const dots = svg.match(/<circle [^>]*r="5" fill="#ffffff"/g) ?? []
+    expect(dots).toHaveLength(1)
+    expect(svg).toContain('30（2個）')
+    expect(svg).not.toContain('NaN')
+  })
+
   it('箱ひげ図: data から箱と外れ値（値のラベルつき）を描く', () => {
     const svg = renderPlotSvg(
       fig({

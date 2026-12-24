@@ -161,6 +161,20 @@ describe('createDiagram', () => {
     expect(images[images.length - 1]).toMatch(/^data:image\/png;base64,/)
   })
 
+  it('ok: true と answerMismatch: true が同時に返っても送らない', async () => {
+    const { llm } = llmFrom([
+      reply('{"draw": true, "what": "x"}'),
+      reply(SPEC),
+      reply('{"ok": true, "answerMismatch": true, "problems": []}'),
+    ])
+    const out = await createDiagram(llm, input, models, opts())
+    expect(out.status).toBe('rejected')
+    if (out.status === 'rejected') {
+      expect(out.reason).toBe('answer_mismatch')
+      expect(out.problems.length).toBeGreaterThan(0)
+    }
+  })
+
   it('answerMismatch: true なら描き直さず、すぐ answer_mismatch で止める（呼び出しは3回）', async () => {
     const { llm, calls } = llmFrom([
       reply('{"draw": true, "what": "x"}'),

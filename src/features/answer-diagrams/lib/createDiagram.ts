@@ -199,10 +199,13 @@ export async function createDiagram(
       try {
         if (checked.truncated) throw new Error('確かめ役の出力が切れた')
         const c = extractJson(checked.text) as { ok?: unknown; answerMismatch?: unknown; problems?: unknown }
+        const problems = Array.isArray(c.problems) ? c.problems.map((p) => String(p).slice(0, 300)).slice(0, 5) : []
+        // 答えの数字そのものが誤りの疑い。ok と同時に返ってきても送らない（描き直しても直らないので、すぐ止める）
+        if (c.answerMismatch === true) {
+          return { status: 'rejected', reason: 'answer_mismatch', problems: problems.length ? problems : ['答えの数字が問題と合わない'], calls }
+        }
         if (c.ok === true) return { status: 'created', png, spec, calls }
-        lastProblems = Array.isArray(c.problems) ? c.problems.map((p) => String(p).slice(0, 300)).slice(0, 5) : ['理由なしで不合格']
-        // 答えの数字そのものが誤りの疑い。描き直しても直らないので、すぐ送らないと決める
-        if (c.answerMismatch === true) return { status: 'rejected', reason: 'answer_mismatch', problems: lastProblems, calls }
+        lastProblems = problems.length ? problems : ['理由なしで不合格']
       } catch (err) {
         lastProblems = [`確かめ役の答えを読めなかった: ${err instanceof Error ? err.message : String(err)}`]
       }

@@ -377,7 +377,8 @@ export function renderPlotSvg(fig: PlotFigure): string {
     out.push(`<rect x="${xq1}" y="${n(cy - h)}" width="${n(Math.max(f.sx(st.q3) - f.sx(st.q1), 0))}" height="${BOX_HEIGHT}" fill="${hex}" fill-opacity="0.15"/>`)
     out.push(`<line x1="${xmed}" y1="${n(cy - h)}" x2="${xmed}" y2="${n(cy + h)}" stroke-width="3.5"/>`)
     out.push('</g>')
-    for (const o of st.outliers) {
+    // 同じ値の外れ値は1つの点にまとめる（点とラベルが重ならないように）
+    for (const o of new Set(st.outliers)) {
       out.push(`<circle cx="${n(f.sx(o))}" cy="${n(cy)}" r="5" fill="#ffffff" stroke="${hex}" stroke-width="2.5"/>`)
     }
   }
@@ -423,9 +424,11 @@ export function renderPlotSvg(fig: PlotFigure): string {
   // 箱ひげ図のラベル（外れ値の値は点の上、重なるなら下へ。題は箱の上）
   for (const { b, st } of boxes) {
     const cy = f.sy(b.y)
-    for (const o of st.outliers) {
+    const counts = new Map<number, number>()
+    for (const o of st.outliers) counts.set(o, (counts.get(o) ?? 0) + 1)
+    for (const [o, k] of counts) {
       if (o < x0 || o > x1) continue
-      const text = String(Number(o.toFixed(4))).replace('-', '−')
+      const text = String(Number(o.toFixed(4))).replace('-', '−') + (k > 1 ? `（${k}個）` : '')
       const size = 15
       const w = textWidth(text, size)
       const cx = f.sx(o)

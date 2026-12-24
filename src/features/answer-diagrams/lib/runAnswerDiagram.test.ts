@@ -92,6 +92,8 @@ describe('runAnswerDiagram: 呼ばない条件', () => {
     expect(upload).not.toHaveBeenCalled()
     expect(removeThinking).not.toHaveBeenCalled()
     expect(mocks.getMonthDiagramSpendUsd).not.toHaveBeenCalled()
+    expect(mocks.logUsage).not.toHaveBeenCalled()
+    expect(mocks.logError).not.toHaveBeenCalled()
   })
 
   it('mode が request でも、図を頼んだ質問なら呼ぶ', async () => {
