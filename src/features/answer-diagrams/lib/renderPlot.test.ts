@@ -171,6 +171,51 @@ describe('plotFigureSchema', () => {
   })
 })
 
+/** SVG の本体の文字（白い縁取りでない方）の箱を、x・y・text-anchor・font-size から計算する */
+function textBoxes(svg: string): Array<{ text: string; x1: number; x2: number; y1: number; y2: number }> {
+  const out: Array<{ text: string; x1: number; x2: number; y1: number; y2: number }> = []
+  for (const m of svg.matchAll(/<text x="([-\d.]+)" y="([-\d.]+)" font-size="(\d+)" text-anchor="(\w+)" fill="(#\w+)"[^>]*>([^<]*)<\/text>/g)) {
+    if (m[5] === '#ffffff') continue
+    const [x, y, size, anchor, text] = [Number(m[1]), Number(m[2]), Number(m[3]), m[4], m[6]]
+    let w = 0
+    for (const ch of text) w += /[\u0000-ÿ]/.test(ch) ? 0.6 : 1
+    w *= size
+    const l = anchor === 'end' ? x - w : anchor === 'middle' ? x - w / 2 : x
+    out.push({ text, x1: l, x2: l + w, y1: y - size, y2: y + 3 })
+  }
+  return out
+}
+const hit = (a: { x1: number; x2: number; y1: number; y2: number }, b: { x1: number; x2: number; y1: number; y2: number }) =>
+  a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2
+
+describe('文字どうしの重なり', () => {
+  it('曲線の名前と点のラベルが重ならない（5π/6 と sin＝1/2）', () => {
+    const svg = renderPlotSvg(
+      fig({
+        kind: 'plot', xRange: [-0.5, 7], yRange: [-1.3, 1.3], xTicks: 'pi',
+        functions: [{ expr: '0.5', domain: [0, Math.PI], dashed: true, label: 'sin＝1/2' }],
+        points: [{ x: 2.618, y: 0.5, label: '5π/6' }],
+      }),
+    )
+    const boxes = textBoxes(svg)
+    const a = boxes.find((b) => b.text === 'sin＝1/2')!
+    const b = boxes.find((b) => b.text === '5π/6')!
+    expect(hit(a, b)).toBe(false)
+  })
+
+  it('角の弧のラベルが軸の目盛りの数字と重ならない（α＝13π/12 と 0.6）', () => {
+    const svg = renderPlotSvg(
+      fig({
+        kind: 'plot', xRange: [-1.3, 1.3], yRange: [-1.3, 1.3], aspect: 'equal',
+        arcs: [{ center: [0, 0], r: 0.42, from: 0, to: 195, label: 'α＝13π/12' }],
+      }),
+    )
+    const boxes = textBoxes(svg)
+    const arc = boxes.find((b) => b.text === 'α＝13π/12')!
+    for (const o of boxes) if (o !== arc) expect(hit(arc, o), o.text).toBe(false)
+  })
+})
+
 describe('renderSvgToPng', () => {
   it('日本語を含む図が PNG になる', async () => {
     const svg = renderPlotSvg(fig({ kind: 'plot', title: '重解の図', xRange: [-1, 3], yRange: [-1, 4], functions: [{ expr: '(x-1)^2' }] }))

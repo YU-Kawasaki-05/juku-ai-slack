@@ -212,6 +212,36 @@ export function renderPlotSvg(fig: PlotFigure): string {
   const right = f.left + f.pw
   const bottom = f.top + f.ph
 
+  // 置いた文字の箱。先に置く文字（題・軸・目盛り・texts）は動かさず、後から置く文字が重なったらずらす
+  type Box = { x1: number; x2: number; y1: number; y2: number }
+  const placed: Box[] = []
+  const overlaps = (b: Box) => placed.some((q) => b.x1 < q.x2 && q.x1 < b.x2 && b.y1 < q.y2 && q.y1 < b.y2)
+  const boxOf = (x: number, y: number, text: string, size: number, anchor: string): Box => {
+    const w = textWidth(text, size)
+    const l = anchor === 'end' ? x - w : anchor === 'middle' ? x - w / 2 : x
+    return { x1: l, x2: l + w, y1: y - size, y2: y + 3 }
+  }
+  /** 位置が決まっている文字を置く */
+  const fixedText = (x: number, y: number, text: string, opts: { color?: string; size?: number; anchor?: string }): string => {
+    placed.push(boxOf(x, y, text, opts.size ?? 18, opts.anchor ?? 'start'))
+    return haloText(x, y, text, opts)
+  }
+  /** 候補の位置を順に試し、最初に重ならない位置に置く。全部重なるなら最初の候補 */
+  const movableText = (cands: Array<{ x: number; y: number; anchor: string }>, text: string, size: number, color: string): string => {
+    let pick = cands[0]
+    let box = boxOf(pick.x, pick.y, text, size, pick.anchor)
+    for (const c of cands) {
+      const b = boxOf(c.x, c.y, text, size, c.anchor)
+      if (!overlaps(b)) {
+        pick = c
+        box = b
+        break
+      }
+    }
+    placed.push(box)
+    return haloText(pick.x, pick.y, text, { size, anchor: pick.anchor, color })
+  }
+
   out.push(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${f.width}" height="${f.height}" viewBox="0 0 ${f.width} ${f.height}" font-family="Noto Sans JP">`,
   )
@@ -226,7 +256,7 @@ export function renderPlotSvg(fig: PlotFigure): string {
   out.push('</defs>')
 
   if (fig.title) {
-    out.push(haloText(f.width / 2, MARGIN.top + 22, fig.title, { size: 22, anchor: 'middle' }))
+    out.push(fixedText(f.width / 2, MARGIN.top + 22, fig.title, { size: 22, anchor: 'middle' }))
   }
 
   // 格子と目盛り（軸なしの図は既定で方眼も描かない）
@@ -244,6 +274,12 @@ export function renderPlotSvg(fig: PlotFigure): string {
     out.push('</g>')
   }
   if (showAxes) drawAxes()
+  const textItems = (fig.texts ?? []).map((t) => {
+    const x = f.sx(t.x)
+    const anchor = x + textWidth(t.text, 17) > WIDTH - 6 ? 'end' : 'start'
+    const px = anchor === 'end' ? WIDTH - 6 : x
+    return fixedText(px, f.sy(t.y), t.text, { size: 17, anchor, color: COLOR_HEX[t.color ?? 'black'] })
+  })
 
   function drawAxes(): void {
   // 軸（矢印つき）
@@ -256,19 +292,19 @@ export function renderPlotSvg(fig: PlotFigure): string {
     )
   }
   // 軸の名前は、矢印の先の左上に右寄せで置く（長い名前でも図の右端で切れない）
-  out.push(haloText(right + 14, axisY - 10, fig.xLabel || 'x', { size: 18, anchor: 'end' }))
-  if (!onlyX) out.push(haloText(axisX + 8, f.top - 4, fig.yLabel || 'y', { size: 18 }))
+  out.push(fixedText(right + 14, axisY - 10, fig.xLabel || 'x', { size: 18, anchor: 'end' }))
+  if (!onlyX) out.push(fixedText(axisX + 8, f.top - 4, fig.yLabel || 'y', { size: 18 }))
 
   const originShown = !onlyX && x0 <= 0 && 0 <= x1 && y0 <= 0 && 0 <= y1
   for (const t of xTicks) {
     if (originShown && t.value === 0) continue
-    out.push(haloText(f.sx(t.value), axisY + 22, t.label, { size: 15, anchor: 'middle', color: '#444444' }))
+    out.push(fixedText(f.sx(t.value), axisY + 22, t.label, { size: 15, anchor: 'middle', color: '#444444' }))
   }
   for (const t of onlyX ? [] : yTicks) {
     if (originShown && t.value === 0) continue
-    out.push(haloText(axisX - 8, f.sy(t.value) + 5, t.label, { size: 15, anchor: 'end', color: '#444444' }))
+    out.push(fixedText(axisX - 8, f.sy(t.value) + 5, t.label, { size: 15, anchor: 'end', color: '#444444' }))
   }
-  if (originShown) out.push(haloText(axisX - 8, axisY + 20, 'O', { size: 16, anchor: 'end' }))
+  if (originShown) out.push(fixedText(axisX - 8, axisY + 20, 'O', { size: 16, anchor: 'end' }))
   }
 
   // 曲線
@@ -285,7 +321,10 @@ export function renderPlotSvg(fig: PlotFigure): string {
       const [x, y] = pts[i]
       if (Number.isFinite(y) && x >= x0 && x <= x1 && y >= y0 && y <= y1) {
         const px = Math.min(f.sx(x), right - 10)
-        curveLabels.push(haloText(px, f.sy(y) - 10, text, { size: 18, anchor: 'end', color: hex }))
+        const cy = f.sy(y)
+        curveLabels.push(
+          movableText([-10, 26, -34, 50].map((dy) => ({ x: px, y: cy + dy, anchor: 'end' })), text, 18, hex),
+        )
         return
       }
     }
@@ -355,10 +394,16 @@ export function renderPlotSvg(fig: PlotFigure): string {
     for (const d of curvePaths(pts, f)) out.push(`<path d="${d}" fill="none" stroke="${hex}" stroke-width="2"/>`)
     if (a.label) {
       const mid = (((a.from + a.to) / 2) * Math.PI) / 180
-      const lr = a.r * 1.6
-      arcLabels.push(
-        haloText(f.sx(a.center[0] + lr * Math.cos(mid)), f.sy(a.center[1] + lr * Math.sin(mid)) + 6, a.label, { size: 17, anchor: 'middle', color: hex }),
-      )
+      const size = 17
+      const w = textWidth(a.label, size)
+      // 弧の外側へ半径を広げ、それでも重なるなら左右にもずらす
+      const cands: Array<{ x: number; y: number; anchor: string }> = []
+      for (const k of [1.6, 2, 2.4, 2.8]) {
+        const lx = f.sx(a.center[0] + a.r * k * Math.cos(mid))
+        const ly = f.sy(a.center[1] + a.r * k * Math.sin(mid)) + 6
+        for (const dx of [0, w / 2 + 6, -(w / 2 + 6)]) cands.push({ x: lx + dx, y: ly, anchor: 'middle' })
+      }
+      arcLabels.push(movableText(cands, a.label, size, hex))
     }
   }
   const boxes = (fig.boxplots ?? []).map((b) => {
@@ -391,13 +436,10 @@ export function renderPlotSvg(fig: PlotFigure): string {
     const mx = (f.sx(s.from[0]) + f.sx(s.to[0])) / 2
     const my = (f.sy(s.from[1]) + f.sy(s.to[1])) / 2
     const at = placeRight(mx, s.label, 17, 8)
-    out.push(haloText(at.x, my - 8, s.label, { size: 17, anchor: at.anchor, color: COLOR_HEX[s.color ?? 'black'] }))
+    out.push(movableText([-8, 24, -32, 48].map((dy) => ({ x: at.x, y: my + dy, anchor: at.anchor })), s.label, 17, COLOR_HEX[s.color ?? 'black']))
   }
 
   // 点（ラベルは、先に置いたラベルと重なるなら、点の下・さらに上下へずらす）
-  const placed: Array<{ x1: number; x2: number; y1: number; y2: number }> = []
-  const overlaps = (b: { x1: number; x2: number; y1: number; y2: number }) =>
-    placed.some((q) => b.x1 < q.x2 && q.x1 < b.x2 && b.y1 < q.y2 && q.y1 < b.y2)
   for (const p of fig.points ?? []) {
     if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue
     const hex = COLOR_HEX[p.color ?? 'black']
@@ -453,11 +495,7 @@ export function renderPlotSvg(fig: PlotFigure): string {
   }
 
   // 文字
-  for (const t of fig.texts ?? []) {
-    const x = f.sx(t.x)
-    const anchor = x + textWidth(t.text, 17) > WIDTH - 6 ? 'end' : 'start'
-    out.push(haloText(anchor === 'end' ? WIDTH - 6 : x, f.sy(t.y), t.text, { size: 17, anchor, color: COLOR_HEX[t.color ?? 'black'] }))
-  }
+  out.push(...textItems)
 
   out.push('</svg>')
   return out.join('')
