@@ -34,7 +34,7 @@ it.skipIf(!DIR)(
     const decide = process.env.LLM_MODEL_DEFAULT ?? ''
     const draw = process.env.TRIAL_DRAW_MODEL || process.env.LLM_MODEL_DIAGRAM || process.env.LLM_MODEL_COMPLEX || ''
     const tag = process.env.TRIAL_TAG || 'a'
-    console.log(`鍵あり=${Boolean(process.env.LLM_API_KEY)} 宛先=${new URL(process.env.LLM_BASE_URL ?? 'https://api.openai.com/v1').host} 判断=${decide} 描く=${draw}`)
+    console.warn(`鍵あり=${Boolean(process.env.LLM_API_KEY)} 宛先=${new URL(process.env.LLM_BASE_URL ?? 'https://api.openai.com/v1').host} 判断=${decide} 描く=${draw}`)
     const cases = JSON.parse(fs.readFileSync(path.join(dir, 'cases.json'), 'utf8')) as Array<{
       id: number
       q: string
@@ -82,7 +82,7 @@ it.skipIf(!DIR)(
         png,
       })
       fs.writeFileSync(path.join(dir, `results-${tag}.json`), JSON.stringify({ decide, draw, results }, null, 1))
-      console.log(`${c.id} ${out.status} ${Date.now() - t0}ms`)
+      console.warn(`${c.id} ${out.status} ${Date.now() - t0}ms`)
     }
   },
   3_600_000,
