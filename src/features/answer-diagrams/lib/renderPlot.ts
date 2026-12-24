@@ -216,6 +216,15 @@ export function renderPlotSvg(fig: PlotFigure): string {
   type Box = { x1: number; x2: number; y1: number; y2: number }
   const placed: Box[] = []
   const overlaps = (b: Box) => placed.some((q) => b.x1 < q.x2 && q.x1 < b.x2 && b.y1 < q.y2 && q.y1 < b.y2)
+  // 図の外に出る位置は、重なりよけの候補にしない（文字が切れるため）
+  const inCanvas = (b: Box) => b.x1 >= 2 && b.x2 <= f.width - 2 && b.y1 >= 2 && b.y2 <= f.height - 2
+  /** 候補の箱から、図の中で重ならない最初のもの → 図の中の最初のもの → 最初のもの、の順に選ぶ（添字を返す） */
+  const pickIndex = (bs: Box[]): number => {
+    const free = bs.findIndex((b) => inCanvas(b) && !overlaps(b))
+    if (free >= 0) return free
+    const inside = bs.findIndex(inCanvas)
+    return inside >= 0 ? inside : 0
+  }
   const boxOf = (x: number, y: number, text: string, size: number, anchor: string): Box => {
     const w = textWidth(text, size)
     const l = anchor === 'end' ? x - w : anchor === 'middle' ? x - w / 2 : x
@@ -228,17 +237,10 @@ export function renderPlotSvg(fig: PlotFigure): string {
   }
   /** 候補の位置を順に試し、最初に重ならない位置に置く。全部重なるなら最初の候補 */
   const movableText = (cands: Array<{ x: number; y: number; anchor: string }>, text: string, size: number, color: string): string => {
-    let pick = cands[0]
-    let box = boxOf(pick.x, pick.y, text, size, pick.anchor)
-    for (const c of cands) {
-      const b = boxOf(c.x, c.y, text, size, c.anchor)
-      if (!overlaps(b)) {
-        pick = c
-        box = b
-        break
-      }
-    }
-    placed.push(box)
+    const bs = cands.map((c) => boxOf(c.x, c.y, text, size, c.anchor))
+    const i = pickIndex(bs)
+    placed.push(bs[i])
+    const pick = cands[i]
     return haloText(pick.x, pick.y, text, { size, anchor: pick.anchor, color })
   }
 
@@ -451,15 +453,11 @@ export function renderPlotSvg(fig: PlotFigure): string {
       const at = placeRight(cx, p.label, size)
       const w = textWidth(p.label, size)
       const left = at.anchor === 'end' ? at.x - w : at.x
-      let box = { x1: left, x2: left + w, y1: 0, y2: 0 }
-      let baseline = cy - 9
-      for (const dy of [-9, 24, -33, 48]) {
-        baseline = cy + dy
-        box = { ...box, y1: baseline - size, y2: baseline + 3 }
-        if (!overlaps(box)) break
-      }
-      placed.push(box)
-      out.push(haloText(at.x, baseline, p.label, { size, anchor: at.anchor, color: hex }))
+      const dys = [-9, 24, -33, 48]
+      const bs = dys.map((dy) => ({ x1: left, x2: left + w, y1: cy + dy - size, y2: cy + dy + 3 }))
+      const i = pickIndex(bs)
+      placed.push(bs[i])
+      out.push(haloText(at.x, cy + dys[i], p.label, { size, anchor: at.anchor, color: hex }))
     }
   }
 
@@ -474,15 +472,11 @@ export function renderPlotSvg(fig: PlotFigure): string {
       const size = 15
       const w = textWidth(text, size)
       const cx = f.sx(o)
-      let baseline = cy - 14
-      let box = { x1: cx - w / 2, x2: cx + w / 2, y1: 0, y2: 0 }
-      for (const dy of [-14, 26, -34, 46]) {
-        baseline = cy + dy
-        box = { ...box, y1: baseline - size, y2: baseline + 3 }
-        if (!overlaps(box)) break
-      }
-      placed.push(box)
-      out.push(haloText(cx, baseline, text, { size, anchor: 'middle', color: COLOR_HEX.blue }))
+      const dys = [-14, 26, -34, 46]
+      const bs = dys.map((dy) => ({ x1: cx - w / 2, x2: cx + w / 2, y1: cy + dy - size, y2: cy + dy + 3 }))
+      const i = pickIndex(bs)
+      placed.push(bs[i])
+      out.push(haloText(cx, cy + dys[i], text, { size, anchor: 'middle', color: COLOR_HEX.blue }))
     }
     if (b.label) {
       const size = 17

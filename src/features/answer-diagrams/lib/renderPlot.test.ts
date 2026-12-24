@@ -214,6 +214,22 @@ describe('文字どうしの重なり', () => {
     const arc = boxes.find((b) => b.text === 'α＝13π/12')!
     for (const o of boxes) if (o !== arc) expect(hit(arc, o), o.text).toBe(false)
   })
+
+  it('重なりをよけて動かした文字も、図の枠の外には出さない', () => {
+    const svg = renderPlotSvg(
+      fig({
+        kind: 'plot', xRange: [0, 1], yRange: [0, 1],
+        functions: [{ expr: 'x', label: 'aaaa' }, { expr: 'x', label: 'bbbb' }, { expr: 'x', label: 'cccc' }],
+      }),
+    )
+    const h = Number(svg.match(/<svg [^>]*height="(\d+)"/)![1])
+    for (const b of textBoxes(svg)) {
+      expect(b.y1, b.text).toBeGreaterThanOrEqual(0)
+      expect(b.y2, b.text).toBeLessThanOrEqual(h)
+      expect(b.x1, b.text).toBeGreaterThanOrEqual(0)
+      expect(b.x2, b.text).toBeLessThanOrEqual(800)
+    }
+  })
 })
 
 describe('renderSvgToPng', () => {
