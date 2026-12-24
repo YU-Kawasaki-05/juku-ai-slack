@@ -88,6 +88,24 @@ const textSchema = z.object({
   color: color.optional(),
 })
 
+const boxplotSchema = z
+  .object({
+    /** 箱ひげ図を置く縦の位置（データ座標） */
+    y: coord,
+    /** 生データ。四分位数と外れ値はプログラムが計算する */
+    data: z.array(finite.refine((v) => Math.abs(v) <= 1e9, '値が大きすぎる')).min(2).max(500).optional(),
+    /** データが無く、四分位数などの数だけが分かっているときの指定 */
+    stats: z
+      .object({ min: finite, q1: finite, median: finite, q3: finite, max: finite })
+      .refine((s) => s.min <= s.q1 && s.q1 <= s.median && s.median <= s.q3 && s.q3 <= s.max, 'min ≤ q1 ≤ median ≤ q3 ≤ max にする')
+      .optional(),
+    /** stats のときだけ。ひげの外の点 */
+    outliers: z.array(finite).max(20).optional(),
+    label: optLabel,
+  })
+  .refine((b) => (b.data === undefined) !== (b.stats === undefined), 'data か stats のどちらか一方だけを書く')
+  .refine((b) => b.data === undefined || b.outliers === undefined, 'outliers は stats のときだけ使う（data なら自動で計算される）')
+
 export const plotFigureSchema = z
   .object({
     kind: z.literal('plot').optional(),
@@ -107,6 +125,7 @@ export const plotFigureSchema = z
     polygons: z.array(polygonSchema).max(10).optional(),
     arcs: z.array(arcSchema).max(10).optional(),
     texts: z.array(textSchema).max(30).optional(),
+    boxplots: z.array(boxplotSchema).max(4).optional(),
     /** false で軸・目盛り・原点を描かない（図形・力の図・樹形図など）。'x' は横の軸だけ（数直線・箱ひげ図） */
     axes: z.union([z.boolean(), z.literal('x')]).optional(),
     /** false で方眼を描かない */

@@ -11,6 +11,30 @@ import { ExprError } from './safeExpr'
 const fig = (f: unknown): PlotFigure => plotFigureSchema.parse(f)
 
 describe('renderPlotSvg', () => {
+  it('箱ひげ図: data から箱と外れ値（値のラベルつき）を描く', () => {
+    const svg = renderPlotSvg(
+      fig({
+        xRange: [0, 50],
+        yRange: [0, 2],
+        axes: 'x',
+        boxplots: [{ y: 1, data: [1, 2, 3, 4, 5, 6, 7, 8, 9, 30], label: 'A組' }],
+      }),
+    )
+    expect(svg).toContain('<rect x=') // 箱
+    expect(svg).toContain('r="5" fill="#ffffff"') // 外れ値の点
+    expect(svg).toContain('>30<') // 外れ値の値
+    expect(svg).toContain('A組')
+    expect(svg).not.toContain('NaN')
+  })
+
+  it('箱ひげ図: stats の値はそのまま描く（外れ値なし）', () => {
+    const svg = renderPlotSvg(
+      fig({ xRange: [0, 10], yRange: [0, 2], axes: 'x', boxplots: [{ y: 1, stats: { min: 1, q1: 3, median: 5, q3: 7, max: 9 } }] }),
+    )
+    expect(svg).toContain('<rect x=')
+    expect(svg).not.toContain('r="5" fill="#ffffff"')
+  })
+
   it('2次関数・点・ラベル・題が出る', () => {
     const svg = renderPlotSvg(
       fig({

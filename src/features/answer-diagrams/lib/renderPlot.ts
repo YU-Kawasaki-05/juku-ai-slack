@@ -7,12 +7,15 @@
  * 方針: 曲線の座標は式から計算する（AI に座標を手計算させない）。文字はすべてエスケープする
  */
 import type { DiagramColor, PlotFigure } from '../types'
+import { computeBoxplot } from './boxplot'
 import { compileExpr } from './safeExpr'
 
 const WIDTH = 800
 const MARGIN = { left: 56, right: 28, top: 24, bottom: 44 }
 const TITLE_SPACE = 64
 const SAMPLES = 600
+const BOX_HEIGHT = 30
+const BOX_CAP = 18
 
 const COLOR_HEX: Record<DiagramColor, string> = {
   black: '#222222',
@@ -358,6 +361,26 @@ export function renderPlotSvg(fig: PlotFigure): string {
       )
     }
   }
+  const boxes = (fig.boxplots ?? []).map((b) => {
+    const st = b.data ? computeBoxplot(b.data) : { ...b.stats!, outliers: b.outliers ?? [] }
+    return { b, st }
+  })
+  for (const { b, st } of boxes) {
+    const hex = COLOR_HEX.blue
+    const cy = f.sy(b.y)
+    const h = BOX_HEIGHT / 2
+    const c = BOX_CAP / 2
+    const [xmin, xq1, xmed, xq3, xmax] = [st.min, st.q1, st.median, st.q3, st.max].map((v) => n(f.sx(v)))
+    out.push(`<g stroke="${hex}" stroke-width="2.5" stroke-linecap="round">`)
+    out.push(`<line x1="${xmin}" y1="${n(cy)}" x2="${xq1}" y2="${n(cy)}"/><line x1="${xq3}" y1="${n(cy)}" x2="${xmax}" y2="${n(cy)}"/>`)
+    out.push(`<line x1="${xmin}" y1="${n(cy - c)}" x2="${xmin}" y2="${n(cy + c)}"/><line x1="${xmax}" y1="${n(cy - c)}" x2="${xmax}" y2="${n(cy + c)}"/>`)
+    out.push(`<rect x="${xq1}" y="${n(cy - h)}" width="${n(Math.max(f.sx(st.q3) - f.sx(st.q1), 0))}" height="${BOX_HEIGHT}" fill="${hex}" fill-opacity="0.15"/>`)
+    out.push(`<line x1="${xmed}" y1="${n(cy - h)}" x2="${xmed}" y2="${n(cy + h)}" stroke-width="3.5"/>`)
+    out.push('</g>')
+    for (const o of st.outliers) {
+      out.push(`<circle cx="${n(f.sx(o))}" cy="${n(cy)}" r="5" fill="#ffffff" stroke="${hex}" stroke-width="2.5"/>`)
+    }
+  }
   out.push('</g>')
   out.push(...curveLabels)
   out.push(...arcLabels)
@@ -394,6 +417,35 @@ export function renderPlotSvg(fig: PlotFigure): string {
       }
       placed.push(box)
       out.push(haloText(at.x, baseline, p.label, { size, anchor: at.anchor, color: hex }))
+    }
+  }
+
+  // 箱ひげ図のラベル（外れ値の値は点の上、重なるなら下へ。題は箱の上）
+  for (const { b, st } of boxes) {
+    const cy = f.sy(b.y)
+    for (const o of st.outliers) {
+      if (o < x0 || o > x1) continue
+      const text = String(Number(o.toFixed(4))).replace('-', '−')
+      const size = 15
+      const w = textWidth(text, size)
+      const cx = f.sx(o)
+      let baseline = cy - 14
+      let box = { x1: cx - w / 2, x2: cx + w / 2, y1: 0, y2: 0 }
+      for (const dy of [-14, 26, -34, 46]) {
+        baseline = cy + dy
+        box = { ...box, y1: baseline - size, y2: baseline + 3 }
+        if (!overlaps(box)) break
+      }
+      placed.push(box)
+      out.push(haloText(cx, baseline, text, { size, anchor: 'middle', color: COLOR_HEX.blue }))
+    }
+    if (b.label) {
+      const size = 17
+      const w = textWidth(b.label, size)
+      const mid = Math.min(Math.max(f.sx((st.min + st.max) / 2), w / 2 + 6), WIDTH - w / 2 - 6)
+      const baseline = cy - BOX_HEIGHT / 2 - 8
+      placed.push({ x1: mid - w / 2, x2: mid + w / 2, y1: baseline - size, y2: baseline + 3 })
+      out.push(haloText(mid, baseline, b.label, { size, anchor: 'middle', color: COLOR_HEX.blue }))
     }
   }
 

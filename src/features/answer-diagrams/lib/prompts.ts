@@ -51,9 +51,11 @@ export const DRAW_SYSTEM = `あなたは中学生・高校生向けの解説図�
  "polygons": [{"points": [[0, 0], [4, 0], [4, 3]], "color": "black", "dashed": false, "fill": false}],
  "circles": [{"center": [0, 0], "r": 1, "color": "blue", "dashed": false, "fill": false}],
  "arcs": [{"center": [0, 0], "r": 0.6, "from": 0, "to": 30, "label": "30°", "color": "red"}],
- "texts": [{"x": 0.2, "y": 0.1, "text": "θ", "color": "red"}]}
+ "texts": [{"x": 0.2, "y": 0.1, "text": "θ", "color": "red"}],
+ "boxplots": [{"y": 1, "data": [3, 5, 6, 8, 9, 40], "label": "A組（任意）"}]（横向きの箱ひげ図。最大4個。axes は "x"・grid は false・xRange はデータ全体が入る範囲）}
 - 使わない部品は書かなくてよい。
 - 式で使えるもの: 数・x（parametric は t）・+ - * / ^・かっこ・sin cos tan asin acos atan sqrt abs exp ln log10 log2 floor ceil・pi・e。2x のような省略した掛け算も可。log は使えない（自然対数は ln、常用対数は log10）。2e3 のような書き方も使えない。
+- 箱ひげ図は boxplots で描く（segments や polygons で自分で組まない）。問題にデータそのもの（表・写真の数値）があれば、data に全部書き、四分位数・外れ値は自分で計算しない（プログラムが計算する）。データが無く、答えの文に四分位数などの数があるときだけ、{"y": 1, "stats": {"min": …, "q1": …, "median": …, "q3": …, "max": …}, "outliers": [外れ値（任意）]} と書く。複数の箱は y を変えて縦に並べ、yRange に収める。
 - arcs は角の印。from と to は度で、x 軸の正の向きから反時計回りに測る。
 - 力・速度などの向きは segments に "arrow": true を付ける（to の側に矢じり）。
 - 色は black blue red green orange gray のどれか。
