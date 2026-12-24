@@ -166,6 +166,20 @@ describe('runAnswerDiagram: 失敗しても例外を投げない', () => {
     expect(mocks.logError).toHaveBeenCalledWith(db, expect.objectContaining({ code: 'DIAGRAM_REJECTED', severity: 'info' }))
   })
 
+  it('答えの数字が合わない判定なら送らず、DIAGRAM_ANSWER_MISMATCH（warning）で残す', async () => {
+    const { upload, d } = deps({ status: 'rejected', reason: 'answer_mismatch', problems: ['交点が違う'], calls: [call] })
+    await runAnswerDiagram(db, input, d)
+    expect(upload).not.toHaveBeenCalled()
+    expect(mocks.logError).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({
+        code: 'DIAGRAM_ANSWER_MISMATCH',
+        severity: 'warning',
+        internalMessage: '答えの数字が問題と合わない可能性（図は送らなかった）: 交点が違う',
+      }),
+    )
+  })
+
   it('Slack の権限不足は、対処つき・未解決1行で残す', async () => {
     const upload = vi.fn(async () => {
       throw new SlackPostFailedError('files.getUploadURLExternal failed: missing_scope needed=files:write provided=chat:write')

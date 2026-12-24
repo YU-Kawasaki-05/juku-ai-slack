@@ -155,14 +155,17 @@ export async function runAnswerDiagram(
     }
     if (outcome.status === 'rejected') {
       // 精度を後で測るために残す（生徒には何も送らない）
+      const mismatch = outcome.reason === 'answer_mismatch'
       await logError(db, {
-        code: 'DIAGRAM_REJECTED',
-        severity: 'info',
+        code: mismatch ? 'DIAGRAM_ANSWER_MISMATCH' : 'DIAGRAM_REJECTED',
+        severity: mismatch ? 'warning' : 'info',
         personId: input.personId,
         channelId: input.channelId,
         threadTs: input.threadTs,
         messageTs: input.messageTs,
-        internalMessage: `図を送らなかった（${outcome.reason}）: ${outcome.problems.join(' / ').slice(0, 500)}`,
+        internalMessage: mismatch
+          ? `答えの数字が問題と合わない可能性（図は送らなかった）: ${outcome.problems.join(' / ').slice(0, 500)}`
+          : `図を送らなかった（${outcome.reason}）: ${outcome.problems.join(' / ').slice(0, 500)}`,
       })
       return
     }

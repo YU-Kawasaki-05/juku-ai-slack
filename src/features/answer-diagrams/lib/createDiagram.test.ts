@@ -143,13 +143,49 @@ describe('createDiagram', () => {
     expect(out.calls).toHaveLength(1)
   })
 
-  it('生徒の写真は描く役にだけ渡し、判断役には渡さない', async () => {
+  it('生徒の写真は描く役と確かめ役に渡し、判断役には渡さない', async () => {
     const { llm, calls } = llmFrom([reply('{"draw": true, "what": "x"}'), reply(SPEC), reply('{"ok": true}')])
     const out = await createDiagram(llm, { ...input, imageDataUrls: ['data:image/jpeg;base64,AAAA'] }, models, opts())
     expect(JSON.stringify(calls[0].messages)).not.toContain('data:image/jpeg')
     expect(JSON.stringify(calls[1].messages)).toContain('data:image/jpeg')
-    expect(out.calls.map((c) => c.hasStudentImage)).toEqual([false, true, false])
+    expect(out.calls.map((c) => c.hasStudentImage)).toEqual([false, true, true])
   })
+
+  it('写真は確かめ役にも渡る（写真の次に描いた図の PNG が最後に来る）', async () => {
+    const { llm, calls } = llmFrom([reply('{"draw": true, "what": "x"}'), reply(SPEC), reply('{"ok": true}')])
+    await createDiagram(llm, { ...input, imageDataUrls: ['data:image/jpeg;base64,AAAA'] }, models, opts())
+    const parts = calls[2].messages[0].content
+    expect(Array.isArray(parts)).toBe(true)
+    const images = (parts as Array<{ type: string; dataUrl?: string }>).filter((p) => p.type === 'image').map((p) => p.dataUrl)
+    expect(images[0]).toBe('data:image/jpeg;base64,AAAA')
+    expect(images[images.length - 1]).toMatch(/^data:image\/png;base64,/)
+  })
+
+  it('answerMismatch: true なら描き直さず、すぐ answer_mismatch で止める（呼び出しは3回）', async () => {
+    const { llm, calls } = llmFrom([
+      reply('{"draw": true, "what": "x"}'),
+      reply(SPEC),
+      reply('{"ok": false, "answerMismatch": true, "problems": ["交点は x=±1 ではなく x=±2"]}'),
+    ])
+    const out = await createDiagram(llm, input, models, opts())
+    expect(calls).toHaveLength(3)
+    expect(out.status).toBe('rejected')
+    if (out.status === 'rejected') {
+      expect(out.reason).toBe('answer_mismatch')
+      expect(out.problems).toEqual(['交点は x=±1 ではなく x=±2'])
+    }
+    expect(out.calls.map((c) => c.step)).toEqual(['decide', 'draw', 'check'])
+  })
+
+  it.each([['answerMismatch が無い', '{"ok": false, "problems": ["形が違う"]}'], ['answerMismatch が false', '{"ok": false, "answerMismatch": false, "problems": ["形が違う"]}']])(
+    '%s不合格なら今までどおり描き直す',
+    async (_n, checkReply) => {
+      const { llm, calls } = llmFrom([reply('{"draw": true, "what": "x"}'), reply(SPEC), reply(checkReply), reply(SPEC), reply('{"ok": true}')])
+      const out = await createDiagram(llm, input, models, opts())
+      expect(out.status).toBe('created')
+      expect(calls).toHaveLength(5)
+    },
+  )
 })
 
 describe('looksLikeDiagramRequest', () => {

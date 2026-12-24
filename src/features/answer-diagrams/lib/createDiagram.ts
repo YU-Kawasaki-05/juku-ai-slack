@@ -50,7 +50,8 @@ export interface DiagramCall {
 export type DiagramOutcome =
   | { status: 'created'; png: Buffer; spec: DiagramSpec; calls: DiagramCall[] }
   | { status: 'skipped'; reason: string; calls: DiagramCall[] }
-  | { status: 'rejected'; reason: string; problems: string[]; calls: DiagramCall[] }
+  /** 'answer_mismatch' は、確かめ役が「答えの数字が問題と合わない」と判定した（描き直さない） */
+  | { status: 'rejected'; reason: 'deadline' | 'deadline_before_retry' | 'check_failed' | 'answer_mismatch'; problems: string[]; calls: DiagramCall[] }
   | { status: 'failed'; error: unknown; calls: DiagramCall[] }
 
 export interface CreateDiagramOptions {
@@ -184,22 +185,24 @@ export async function createDiagram(
 
       const checkText =
         `${baseContext(input)}\n\n【図の意図】${spec.altText}\n【添える一言】${spec.caption}\n\n` +
-        `添付の画像が描いた図です。送ってよいかを判定し、指定の JSON だけを出力してください。`
+        `${photos.length > 0 ? '生徒の写真の問題と、' : ''}添付の最後の画像が描いた図です。送ってよいかを判定し、指定の JSON だけを出力してください。`
       const checked = await call(
         'check',
         attempt,
         models.draw,
         CHECK_SYSTEM,
-        [{ type: 'text', text: checkText }, { type: 'image', dataUrl: `data:image/png;base64,${png.toString('base64')}` }],
+        [{ type: 'text', text: checkText }, ...photos, { type: 'image', dataUrl: `data:image/png;base64,${png.toString('base64')}` }],
         DIAGRAM_MAX_TOKENS.check,
-        false,
+        photos.length > 0,
       )
       if (!checked) return { status: 'rejected', reason: 'deadline', problems: lastProblems, calls }
       try {
         if (checked.truncated) throw new Error('確かめ役の出力が切れた')
-        const c = extractJson(checked.text) as { ok?: unknown; problems?: unknown }
+        const c = extractJson(checked.text) as { ok?: unknown; answerMismatch?: unknown; problems?: unknown }
         if (c.ok === true) return { status: 'created', png, spec, calls }
         lastProblems = Array.isArray(c.problems) ? c.problems.map((p) => String(p).slice(0, 300)).slice(0, 5) : ['理由なしで不合格']
+        // 答えの数字そのものが誤りの疑い。描き直しても直らないので、すぐ送らないと決める
+        if (c.answerMismatch === true) return { status: 'rejected', reason: 'answer_mismatch', problems: lastProblems, calls }
       } catch (err) {
         lastProblems = [`確かめ役の答えを読めなかった: ${err instanceof Error ? err.message : String(err)}`]
       }
