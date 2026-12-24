@@ -1,0 +1,371 @@
+/** @file
+ * 機能: 座標平面の図の指定（PlotFigure）から SVG の文字列を作る純粋関数
+ * 入力: 検証済みの PlotFigure
+ * 出力: SVG 文字列（白背景・Noto Sans JP 前提）
+ * 例外: 式が不正なら ExprError（呼び出し側で「描き直し」に回す）
+ * 依存: safeExpr
+ * 方針: 曲線の座標は式から計算する（AI に座標を手計算させない）。文字はすべてエスケープする
+ */
+import type { DiagramColor, PlotFigure } from '../types'
+import { compileExpr } from './safeExpr'
+
+const WIDTH = 800
+const MARGIN = { left: 56, right: 28, top: 24, bottom: 44 }
+const TITLE_SPACE = 64
+const SAMPLES = 600
+
+const COLOR_HEX: Record<DiagramColor, string> = {
+  black: '#222222',
+  blue: '#1f6feb',
+  red: '#d1242f',
+  green: '#1a7f37',
+  orange: '#e16f24',
+  gray: '#6e7781',
+}
+const CURVE_CYCLE: DiagramColor[] = ['blue', 'red', 'green', 'orange']
+
+export function escapeXml(s: string): string {
+  return s
+    // XML に入れられない制御文字を落とす（改行とタブは空白に）
+    .replace(/[\t\n\r]/g, ' ')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;')
+}
+
+/** 1・2・5 の系列で、目盛りがおよそ target 本になる間隔 */
+function niceStep(span: number, target = 8): number {
+  const raw = span / target
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)))
+  const n = raw / mag
+  const nice = n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10
+  return nice * mag
+}
+
+function formatNumber(v: number, step: number): string {
+  const decimals = Math.max(0, -Math.floor(Math.log10(step) + 1e-9))
+  const s = v.toFixed(Math.min(decimals, 6))
+  return s === '-0' ? '0' : s.replace('-', '−')
+}
+
+function gcd(a: number, b: number): number {
+  return b === 0 ? a : gcd(b, a % b)
+}
+
+/** k·π/d を「π/2」「3π/4」「−π」のように書く */
+function formatPi(k: number, d: number): string {
+  if (k === 0) return '0'
+  const g = gcd(Math.abs(k), d)
+  const num = k / g
+  const den = d / g
+  const sign = num < 0 ? '−' : ''
+  const a = Math.abs(num)
+  const head = a === 1 ? 'π' : `${a}π`
+  return den === 1 ? `${sign}${head}` : `${sign}${head}/${den}`
+}
+
+interface Tick {
+  value: number
+  label: string
+}
+
+function numberTicks(min: number, max: number): Tick[] {
+  const step = niceStep(max - min)
+  const ticks: Tick[] = []
+  for (let v = Math.ceil(min / step) * step; v <= max + step * 1e-9; v += step) {
+    const value = Math.abs(v) < step * 1e-9 ? 0 : v
+    ticks.push({ value, label: formatNumber(value, step) })
+    if (ticks.length > 40) break
+  }
+  return ticks
+}
+
+function piTicks(min: number, max: number): Tick[] {
+  const span = max - min
+  // 目盛りが8本以下になる、いちばん細かい分母を選ぶ（π/6 → π/4 → π/3 → π/2 → π）
+  const d = [6, 4, 3, 2, 1].find((den) => span / (Math.PI / den) <= 8) ?? 1
+  const step = Math.PI / d
+  const ticks: Tick[] = []
+  for (let k = Math.ceil(min / step - 1e-9); k * step <= max + 1e-9; k++) {
+    ticks.push({ value: k * step, label: formatPi(k, d) })
+    if (ticks.length > 40) break
+  }
+  return ticks
+}
+
+interface Frame {
+  width: number
+  height: number
+  left: number
+  top: number
+  pw: number
+  ph: number
+  sx: (x: number) => number
+  sy: (y: number) => number
+}
+
+function makeFrame(fig: PlotFigure): Frame {
+  const [x0, x1] = fig.xRange
+  const [y0, y1] = fig.yRange
+  const top = MARGIN.top + (fig.title ? TITLE_SPACE : 0)
+  let pw = WIDTH - MARGIN.left - MARGIN.right
+  let ph: number
+  if (fig.aspect === 'equal') {
+    ph = (pw * (y1 - y0)) / (x1 - x0)
+    const maxPh = 760
+    const minPh = 220
+    if (ph > maxPh) {
+      pw = (pw * maxPh) / ph
+      ph = maxPh
+    } else if (ph < minPh) {
+      ph = minPh // 横長すぎる図は縦を最低限だけ確保（等倍はくずれるが読めることを優先）
+    }
+  } else {
+    ph = 480
+  }
+  const left = MARGIN.left + (WIDTH - MARGIN.left - MARGIN.right - pw) / 2
+  return {
+    width: WIDTH,
+    height: Math.round(top + ph + MARGIN.bottom),
+    left,
+    top,
+    pw,
+    ph,
+    sx: (x) => left + ((x - x0) / (x1 - x0)) * pw,
+    sy: (y) => top + ((y1 - y) / (y1 - y0)) * ph,
+  }
+}
+
+function n(v: number): string {
+  return (Math.round(v * 100) / 100).toString()
+}
+
+/** 曲線を折れ線のまとまりにする。NaN・漸近線の飛びで線を切る */
+function curvePaths(points: Array<[number, number]>, f: Frame): string[] {
+  const paths: string[] = []
+  let current: string[] = []
+  let prev: [number, number] | null = null
+  const lo = f.top - f.ph * 2
+  const hi = f.top + f.ph * 3
+  const flush = () => {
+    if (current.length >= 2) paths.push(`M ${current.join(' L ')}`)
+    current = []
+  }
+  for (const [x, y] of points) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      flush()
+      prev = null
+      continue
+    }
+    const px = f.sx(x)
+    const py = Math.min(hi, Math.max(lo, f.sy(y)))
+    if (prev) {
+      const outside = (v: number) => v < f.top || v > f.top + f.ph
+      if (Math.abs(py - prev[1]) > f.ph * 0.6 && (outside(py) || outside(prev[1]))) {
+        flush()
+      }
+    }
+    current.push(`${n(px)} ${n(py)}`)
+    prev = [px, py]
+  }
+  flush()
+  return paths
+}
+
+function haloText(x: number, y: number, text: string, opts: { color?: string; size?: number; anchor?: string } = {}): string {
+  const size = opts.size ?? 18
+  const anchor = opts.anchor ?? 'start'
+  const fill = opts.color ?? COLOR_HEX.black
+  const t = escapeXml(text)
+  // 白い縁取りを先に描いて、線や格子の上でも読めるようにする
+  return (
+    `<text x="${n(x)}" y="${n(y)}" font-size="${size}" text-anchor="${anchor}" fill="#ffffff" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">${t}</text>` +
+    `<text x="${n(x)}" y="${n(y)}" font-size="${size}" text-anchor="${anchor}" fill="${fill}">${t}</text>`
+  )
+}
+
+export function renderPlotSvg(fig: PlotFigure): string {
+  const f = makeFrame(fig)
+  const [x0, x1] = fig.xRange
+  const [y0, y1] = fig.yRange
+  const out: string[] = []
+  const right = f.left + f.pw
+  const bottom = f.top + f.ph
+
+  out.push(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${f.width}" height="${f.height}" viewBox="0 0 ${f.width} ${f.height}" font-family="Noto Sans JP">`,
+  )
+  out.push(`<rect x="0" y="0" width="${f.width}" height="${f.height}" fill="#ffffff"/>`)
+  out.push('<defs>')
+  out.push(`<clipPath id="plot-area"><rect x="${n(f.left)}" y="${n(f.top)}" width="${n(f.pw)}" height="${n(f.ph)}"/></clipPath>`)
+  for (const [name, hex] of Object.entries(COLOR_HEX)) {
+    out.push(
+      `<marker id="arrow-${name}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="${hex}"/></marker>`,
+    )
+  }
+  out.push('</defs>')
+
+  if (fig.title) {
+    out.push(haloText(f.width / 2, MARGIN.top + 22, fig.title, { size: 22, anchor: 'middle' }))
+  }
+
+  // 格子と目盛り（軸なしの図は既定で方眼も描かない）
+  const showAxes = fig.axes !== false
+  const showGrid = fig.grid ?? showAxes
+  const xTicks = fig.xTicks === 'pi' ? piTicks(x0, x1) : numberTicks(x0, x1)
+  const yTicks = numberTicks(y0, y1)
+  const axisY = y0 <= 0 && 0 <= y1 ? f.sy(0) : bottom
+  const axisX = x0 <= 0 && 0 <= x1 ? f.sx(0) : f.left
+  if (showGrid) {
+    out.push('<g stroke="#e3e6ea" stroke-width="1">')
+    for (const t of xTicks) out.push(`<line x1="${n(f.sx(t.value))}" y1="${n(f.top)}" x2="${n(f.sx(t.value))}" y2="${n(bottom)}"/>`)
+    for (const t of yTicks) out.push(`<line x1="${n(f.left)}" y1="${n(f.sy(t.value))}" x2="${n(right)}" y2="${n(f.sy(t.value))}"/>`)
+    out.push('</g>')
+  }
+  if (showAxes) drawAxes()
+
+  function drawAxes(): void {
+  // 軸（矢印つき）
+  out.push(
+    `<line x1="${n(f.left)}" y1="${n(axisY)}" x2="${n(right + 14)}" y2="${n(axisY)}" stroke="#222222" stroke-width="2" marker-end="url(#arrow-black)"/>`,
+  )
+  out.push(
+    `<line x1="${n(axisX)}" y1="${n(bottom)}" x2="${n(axisX)}" y2="${n(f.top - 10)}" stroke="#222222" stroke-width="2" marker-end="url(#arrow-black)"/>`,
+  )
+  out.push(haloText(right + 16, axisY + 6, fig.xLabel || 'x', { size: 18 }))
+  out.push(haloText(axisX + 8, f.top - 4, fig.yLabel || 'y', { size: 18 }))
+
+  const originShown = x0 <= 0 && 0 <= x1 && y0 <= 0 && 0 <= y1
+  for (const t of xTicks) {
+    if (originShown && t.value === 0) continue
+    out.push(haloText(f.sx(t.value), axisY + 22, t.label, { size: 15, anchor: 'middle', color: '#444444' }))
+  }
+  for (const t of yTicks) {
+    if (originShown && t.value === 0) continue
+    out.push(haloText(axisX - 8, f.sy(t.value) + 5, t.label, { size: 15, anchor: 'end', color: '#444444' }))
+  }
+  if (originShown) out.push(haloText(axisX - 8, axisY + 20, 'O', { size: 16, anchor: 'end' }))
+  }
+
+  // 曲線
+  const curveLabels: string[] = []
+  const arcLabels: string[] = []
+  let cycle = 0
+  const curveStyle = (c: DiagramColor | undefined, dashed: boolean | undefined) => {
+    const hex = COLOR_HEX[c ?? CURVE_CYCLE[cycle++ % CURVE_CYCLE.length]]
+    return { hex, attrs: `fill="none" stroke="${hex}" stroke-width="3" stroke-linejoin="round"${dashed ? ' stroke-dasharray="10 7"' : ''}` }
+  }
+  const labelAtEnd = (pts: Array<[number, number]>, text: string, hex: string) => {
+    // 表示範囲に入っている最後の点の近くにラベルを置く
+    for (let i = pts.length - 1; i >= 0; i--) {
+      const [x, y] = pts[i]
+      if (Number.isFinite(y) && x >= x0 && x <= x1 && y >= y0 && y <= y1) {
+        const px = Math.min(f.sx(x), right - 10)
+        curveLabels.push(haloText(px, f.sy(y) - 10, text, { size: 18, anchor: 'end', color: hex }))
+        return
+      }
+    }
+  }
+
+  out.push('<g clip-path="url(#plot-area)">')
+  for (const pg of fig.polygons ?? []) {
+    const hex = COLOR_HEX[pg.color ?? 'black']
+    const pts = pg.points.map(([x, y]) => `${n(f.sx(x))},${n(f.sy(y))}`).join(' ')
+    out.push(
+      `<polygon points="${pts}" fill="${pg.fill ? hex : 'none'}" fill-opacity="${pg.fill ? 0.15 : 1}" stroke="${hex}" stroke-width="2.5" stroke-linejoin="round"${pg.dashed ? ' stroke-dasharray="8 6"' : ''}/>`,
+    )
+  }
+  for (const c of fig.circles ?? []) {
+    const hex = COLOR_HEX[c.color ?? 'black']
+    // 等倍でない図でも、座標の上での円として描く（横と縦の倍率が違えば楕円になる）
+    const rx = Math.abs(f.sx(c.center[0] + c.r) - f.sx(c.center[0]))
+    const ry = Math.abs(f.sy(c.center[1] + c.r) - f.sy(c.center[1]))
+    out.push(
+      `<ellipse cx="${n(f.sx(c.center[0]))}" cy="${n(f.sy(c.center[1]))}" rx="${n(rx)}" ry="${n(ry)}" fill="${c.fill ? hex : 'none'}" fill-opacity="${c.fill ? 0.15 : 1}" stroke="${hex}" stroke-width="2.5"${c.dashed ? ' stroke-dasharray="8 6"' : ''}/>`,
+    )
+  }
+  for (const fn of fig.functions ?? []) {
+    const g = compileExpr(fn.expr, 'x')
+    const [a, b] = fn.domain ? [Math.max(fn.domain[0], x0), Math.min(fn.domain[1], x1)] : [x0, x1]
+    if (a >= b) continue
+    const pts: Array<[number, number]> = []
+    for (let i = 0; i <= SAMPLES; i++) {
+      const x = a + ((b - a) * i) / SAMPLES
+      pts.push([x, g(x)])
+    }
+    const { hex, attrs } = curveStyle(fn.color, fn.dashed)
+    for (const d of curvePaths(pts, f)) out.push(`<path d="${d}" ${attrs}/>`)
+    if (fn.label) labelAtEnd(pts, fn.label, hex)
+  }
+  for (const pc of fig.parametric ?? []) {
+    const gx = compileExpr(pc.x, 't')
+    const gy = compileExpr(pc.y, 't')
+    const [a, b] = pc.tRange
+    const pts: Array<[number, number]> = []
+    for (let i = 0; i <= SAMPLES; i++) {
+      const t = a + ((b - a) * i) / SAMPLES
+      pts.push([gx(t), gy(t)])
+    }
+    const { hex, attrs } = curveStyle(pc.color, pc.dashed)
+    for (const d of curvePaths(pts, f)) out.push(`<path d="${d}" ${attrs}/>`)
+    if (pc.label) labelAtEnd(pts, pc.label, hex)
+  }
+
+  // 線分
+  for (const s of fig.segments ?? []) {
+    const c = s.color ?? 'black'
+    const hex = COLOR_HEX[c]
+    out.push(
+      `<line x1="${n(f.sx(s.from[0]))}" y1="${n(f.sy(s.from[1]))}" x2="${n(f.sx(s.to[0]))}" y2="${n(f.sy(s.to[1]))}" stroke="${hex}" stroke-width="2.5"${s.dashed ? ' stroke-dasharray="8 6"' : ''}${s.arrow ? ` marker-end="url(#arrow-${c})"` : ''}/>`,
+    )
+  }
+  for (const a of fig.arcs ?? []) {
+    const hex = COLOR_HEX[a.color ?? 'red']
+    const pts: Array<[number, number]> = []
+    const steps = 48
+    for (let i = 0; i <= steps; i++) {
+      const deg = a.from + ((a.to - a.from) * i) / steps
+      const rad = (deg * Math.PI) / 180
+      pts.push([a.center[0] + a.r * Math.cos(rad), a.center[1] + a.r * Math.sin(rad)])
+    }
+    for (const d of curvePaths(pts, f)) out.push(`<path d="${d}" fill="none" stroke="${hex}" stroke-width="2"/>`)
+    if (a.label) {
+      const mid = (((a.from + a.to) / 2) * Math.PI) / 180
+      const lr = a.r * 1.6
+      arcLabels.push(
+        haloText(f.sx(a.center[0] + lr * Math.cos(mid)), f.sy(a.center[1] + lr * Math.sin(mid)) + 6, a.label, { size: 17, anchor: 'middle', color: hex }),
+      )
+    }
+  }
+  out.push('</g>')
+  out.push(...curveLabels)
+  out.push(...arcLabels)
+
+  for (const s of fig.segments ?? []) {
+    if (!s.label) continue
+    const mx = (f.sx(s.from[0]) + f.sx(s.to[0])) / 2
+    const my = (f.sy(s.from[1]) + f.sy(s.to[1])) / 2
+    out.push(haloText(mx + 8, my - 8, s.label, { size: 17, color: COLOR_HEX[s.color ?? 'black'] }))
+  }
+
+  // 点
+  for (const p of fig.points ?? []) {
+    if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue
+    const hex = COLOR_HEX[p.color ?? 'black']
+    const cx = f.sx(p.x)
+    const cy = f.sy(p.y)
+    out.push(`<circle cx="${n(cx)}" cy="${n(cy)}" r="5.5" fill="${p.hollow ? '#ffffff' : hex}" stroke="${hex}" stroke-width="2.5"/>`)
+    if (p.label) out.push(haloText(cx + 9, cy - 9, p.label, { size: 17, color: hex }))
+  }
+
+  // 文字
+  for (const t of fig.texts ?? []) {
+    out.push(haloText(f.sx(t.x), f.sy(t.y), t.text, { size: 17, color: COLOR_HEX[t.color ?? 'black'] }))
+  }
+
+  out.push('</svg>')
+  return out.join('')
+}

@@ -141,7 +141,8 @@ export function deriveEventFacts(event: SlackMessageEvent, botUserId: string): E
   const isThreadReply = Boolean(event.thread_ts && event.thread_ts !== event.ts)
   const { images, droppedCount } = selectSupportedImages(event.files)
   return {
-    hasBotId: Boolean(event.bot_id),
+    // 図解の画像を上げたときなど、Bot 自身の投稿に bot_id が付かない場合も自分の投稿として扱う
+    hasBotId: Boolean(event.bot_id) || (Boolean(event.user) && event.user === botUserId),
     subtype: event.subtype,
     isProcessableSubtype: isProcessableSubtype(event.subtype),
     text: event.text,

@@ -61,15 +61,24 @@ function getBotToken(): string {
  * （postMessage → SlackPostFailedError、reactions → サイレント無視）。
  */
 async function callSlack(method: string, payload: Record<string, unknown>): Promise<SlackApiResponse> {
+  return requestSlack(method, JSON.stringify(payload), 'application/json; charset=utf-8')
+}
+
+/** files.getUploadURLExternal / completeUploadExternal は form-urlencoded で送る */
+async function callSlackForm(method: string, fields: Record<string, string>): Promise<SlackApiResponse> {
+  return requestSlack(method, new URLSearchParams(fields).toString(), 'application/x-www-form-urlencoded')
+}
+
+async function requestSlack(method: string, body: string, requestContentType: string): Promise<SlackApiResponse> {
   let res: Response
   try {
     res = await fetch(`${resolveSlackApiBase()}/${method}`, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Type': requestContentType,
         Authorization: `Bearer ${getBotToken()}`,
       },
-      body: JSON.stringify(payload),
+      body,
       signal: AbortSignal.timeout(SLACK_API_TIMEOUT_MS),
     })
   } catch (err) {
@@ -161,4 +170,88 @@ export async function removeReaction(params: ReactionParams): Promise<SlackApiRe
     name: params.name,
   })
   return warnReactionFailure('reactions.remove', result)
+}
+
+/** 画像の本体を上げる POST のタイムアウト（ミリ秒）。API 呼び出しより大きいデータを送るので長め */
+const SLACK_UPLOAD_TIMEOUT_MS = 20_000
+
+/**
+ * getUploadURLExternal が返した upload_url を、送ってよい宛先か確かめる。
+ * PNG を送る先なので、https・ホストが files.slack.com と完全一致・認証情報やポートの無いものだけを許す。
+ * 受け入れテストのモック（SLACK_API_BASE_URL がループバックに向いているとき）だけ、ループバックも許す。
+ */
+export function isAllowedUploadUrl(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return false
+  }
+  if (url.username || url.password) return false
+  if (url.protocol === 'https:' && url.hostname === 'files.slack.com' && url.port === '') return true
+  const mocked = resolveSlackApiBase() !== SLACK_API_BASE_DEFAULT
+  const loopback = ['localhost', '127.0.0.1', '[::1]', '::1'].includes(url.hostname)
+  return mocked && loopback && (url.protocol === 'http:' || url.protocol === 'https:')
+}
+
+function describeSlackError(method: string, result: SlackApiResponse): string {
+  const extra = result.error === 'missing_scope' ? ` needed=${String(result.needed ?? '?')} provided=${String(result.provided ?? '?')}` : ''
+  return `${method} failed: ${result.error ?? 'unknown'}${extra}`
+}
+
+export interface UploadImageParams {
+  channel: string
+  /** 親メッセージ（スレッドの最初）の ts */
+  threadTs: string
+  png: Buffer
+  filename: string
+  title: string
+  /** 画像の説明（読み上げ用）。1000 字まで */
+  altText: string
+  /** 画像と一緒にスレッドへ出す一言（escapeSlackText 済みのもの） */
+  initialComment: string
+}
+
+/**
+ * PNG をスレッドに投稿する（files.getUploadURLExternal → upload_url へ POST → files.completeUploadExternal）。
+ * 失敗は SlackPostFailedError。complete は再試行しない（応答を失っても投稿済みのことがあり、二重投稿になるため）。
+ * 必要な権限: files:write
+ */
+export async function uploadImageToThread(params: UploadImageParams): Promise<{ fileId: string }> {
+  const altText = params.altText.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 1000)
+  const got = await callSlackForm('files.getUploadURLExternal', {
+    filename: params.filename,
+    length: String(params.png.length),
+    alt_txt: altText,
+  })
+  if (!got.ok) throw new SlackPostFailedError(describeSlackError('files.getUploadURLExternal', got))
+  const uploadUrl = got.upload_url
+  const fileId = typeof got.file_id === 'string' ? got.file_id : ''
+  if (!isAllowedUploadUrl(uploadUrl) || !fileId) {
+    throw new SlackPostFailedError('files.getUploadURLExternal returned an unexpected upload_url or file_id')
+  }
+
+  let res: Response
+  try {
+    res = await fetch(uploadUrl as string, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: new Uint8Array(params.png),
+      redirect: 'error',
+      signal: AbortSignal.timeout(SLACK_UPLOAD_TIMEOUT_MS),
+    })
+  } catch (err) {
+    throw new SlackPostFailedError(`upload POST failed: ${err instanceof Error ? err.name : 'unknown'}`)
+  }
+  if (res.status !== 200) throw new SlackPostFailedError(`upload POST failed: http_${res.status}`)
+
+  const done = await callSlackForm('files.completeUploadExternal', {
+    files: JSON.stringify([{ id: fileId, title: params.title }]),
+    channel_id: params.channel,
+    thread_ts: params.threadTs,
+    initial_comment: params.initialComment,
+  })
+  if (!done.ok) throw new SlackPostFailedError(describeSlackError('files.completeUploadExternal', done))
+  return { fileId }
 }

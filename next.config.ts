@@ -5,6 +5,12 @@ import type { NextConfig } from 'next'
 const isProduction = process.env.NODE_ENV === 'production'
 
 const nextConfig: NextConfig = {
+  // 図解の画像を作る resvg はネイティブの部品なので、バンドルせず node_modules から読む
+  serverExternalPackages: ['@resvg/resvg-js'],
+  // 図解の日本語フォントを、図を作る関数（Slack のイベント）に含める
+  outputFileTracingIncludes: {
+    '/api/slack/events': ['./assets/fonts/*.ttf'],
+  },
   ...(isProduction
     ? {}
     : {

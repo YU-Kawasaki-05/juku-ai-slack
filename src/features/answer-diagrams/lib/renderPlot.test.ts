@@ -1,0 +1,108 @@
+/** @file
+ * 検証: 座標平面の図の SVG（曲線が式から描かれる・漸近線で切れる・文字はエスケープ・NaN が出ない）と PNG 化
+ * @vitest-environment node
+ */
+import { describe, it, expect } from 'vitest'
+import { renderPlotSvg } from './renderPlot'
+import { renderSvgToPng } from './renderPng'
+import { plotFigureSchema, type PlotFigure } from '../types'
+import { ExprError } from './safeExpr'
+
+const fig = (f: unknown): PlotFigure => plotFigureSchema.parse(f)
+
+describe('renderPlotSvg', () => {
+  it('2次関数・点・ラベル・題が出る', () => {
+    const svg = renderPlotSvg(
+      fig({
+        kind: 'plot',
+        title: '交点',
+        xRange: [-3, 5],
+        yRange: [-5, 6],
+        functions: [{ expr: 'x^2-2x-3', label: 'y = x² − 2x − 3' }],
+        points: [{ x: 3, y: 0, label: '(3, 0)', color: 'red' }],
+      }),
+    )
+    expect(svg).toContain('<path d="M ')
+    expect(svg).toContain('(3, 0)')
+    expect(svg).toContain('交点')
+    expect(svg).toContain('>O<') // 原点
+    expect(svg).not.toContain('NaN')
+  })
+
+  it('tan は漸近線で線が切れる（1本の path にならない）', () => {
+    const svg = renderPlotSvg(fig({ kind: 'plot', xRange: [-4.5, 4.5], yRange: [-4, 4], xTicks: 'pi', functions: [{ expr: 'tan(x)' }] }))
+    const paths = svg.match(/<path d="M [^"]+" fill="none"/g) ?? []
+    expect(paths.length).toBeGreaterThanOrEqual(3)
+    expect(svg).toContain('>π/2<')
+    expect(svg).toContain('>−π<')
+  })
+
+  it('単位円（媒介変数・等倍）', () => {
+    const svg = renderPlotSvg(
+      fig({ kind: 'plot', xRange: [-1.5, 1.5], yRange: [-1.5, 1.5], aspect: 'equal', parametric: [{ x: 'cos(t)', y: 'sin(t)', tRange: [0, 6.3] }] }),
+    )
+    expect(svg).toContain('<path d="M ')
+    expect(svg).not.toContain('NaN')
+  })
+
+  it('ラベルの記号はエスケープされる', () => {
+    const svg = renderPlotSvg(
+      fig({ kind: 'plot', xRange: [0, 1], yRange: [0, 1], texts: [{ x: 0.5, y: 0.5, text: '<script>a & b</script>' }] }),
+    )
+    expect(svg).not.toContain('<script>')
+    expect(svg).toContain('&lt;script&gt;a &amp; b&lt;/script&gt;')
+  })
+
+  it('定義域の外（sqrt の負）でも NaN の座標を出さない', () => {
+    const svg = renderPlotSvg(fig({ kind: 'plot', xRange: [-4, 4], yRange: [-1, 3], functions: [{ expr: 'sqrt(x)' }] }))
+    expect(svg).not.toContain('NaN')
+  })
+
+  it('不正な式は ExprError', () => {
+    expect(() => renderPlotSvg(fig({ kind: 'plot', xRange: [0, 1], yRange: [0, 1], functions: [{ expr: 'process.exit()' }] }))).toThrow(ExprError)
+  })
+
+  it('軸なしの図形（多角形・円・角の印・矢印）', () => {
+    const svg = renderPlotSvg(
+      fig({
+        kind: 'plot',
+        axes: false,
+        aspect: 'equal',
+        xRange: [-1, 7],
+        yRange: [-1, 5],
+        polygons: [{ points: [[0, 0], [6, 0], [6, 3.464]] }],
+        circles: [{ center: [3, 1.5], r: 1, color: 'blue', fill: true }],
+        arcs: [{ center: [0, 0], r: 1, from: 0, to: 30, label: '30°' }],
+        segments: [{ from: [3, 1.732], to: [3, -0.5], arrow: true, color: 'red', label: 'mg' }],
+      }),
+    )
+    expect(svg).toContain('<polygon')
+    expect(svg).toContain('<ellipse')
+    expect(svg).toContain('30°')
+    expect(svg).toContain('marker-end="url(#arrow-red)"')
+    expect(svg).not.toContain('>O<') // 軸なしなので原点の O も無い
+    expect(svg).not.toContain('NaN')
+  })
+
+  it('制御文字は落とす', () => {
+    const svg = renderPlotSvg(fig({ kind: 'plot', xRange: [0, 1], yRange: [0, 1], texts: [{ x: 0.5, y: 0.5, text: 'a\u0000b\u0007c' }] }))
+    expect(svg).toContain('>abc<')
+  })
+})
+
+describe('plotFigureSchema', () => {
+  it('範囲が逆・曲線が多すぎるものは通さない', () => {
+    expect(plotFigureSchema.safeParse({ kind: 'plot', xRange: [1, 0], yRange: [0, 1] }).success).toBe(false)
+    const many = Array.from({ length: 9 }, () => ({ expr: 'x' }))
+    expect(plotFigureSchema.safeParse({ kind: 'plot', xRange: [0, 1], yRange: [0, 1], functions: many }).success).toBe(false)
+  })
+})
+
+describe('renderSvgToPng', () => {
+  it('日本語を含む図が PNG になる', async () => {
+    const svg = renderPlotSvg(fig({ kind: 'plot', title: '重解の図', xRange: [-1, 3], yRange: [-1, 4], functions: [{ expr: '(x-1)^2' }] }))
+    const png = await renderSvgToPng(svg)
+    expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    expect(png.length).toBeGreaterThan(5_000)
+  })
+})

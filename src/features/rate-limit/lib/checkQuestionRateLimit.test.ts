@@ -75,6 +75,8 @@ describe('checkQuestionRateLimit', () => {
     await checkQuestionRateLimit(db, PERSON, NOW)
     expect(calls.not).toContainEqual(['message_ts', 'like', '%-eval'])
     expect(calls.not).toContainEqual(['message_ts', 'like', '%-summary'])
+    // 図解の判断・描画・確かめの行も質問ではない
+    expect(calls.not).toContainEqual(['message_ts', 'like', '%-diagram-%'])
   })
 
   it('カウント失敗時は制限をスキップする（可用性優先）', async () => {
