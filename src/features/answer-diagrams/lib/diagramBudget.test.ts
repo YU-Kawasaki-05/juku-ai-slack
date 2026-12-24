@@ -1,19 +1,21 @@
 /** @file
- * 検証: 図解の今月の費用（JST の月初から・図の行だけ・1000 行なら超えた扱い・読めなければ null）とスレッドの回数
+ * 検証: 図解の今月の費用（JST の月初から・図の行だけ・頁を分けて全部足す・2万行を超えたら超えた扱い・読めなければ null）とスレッドの回数
  */
 import { describe, it, expect } from 'vitest'
 import { getMonthDiagramSpendUsd, countThreadDiagramDraws } from './diagramBudget'
 
-function fakeDb(result: { data?: unknown[] | null; count?: number | null; error?: unknown }) {
+function fakeDb(result: { data?: unknown[] | null; count?: number | null; error?: unknown; pages?: unknown[][] }) {
   const calls: Array<[string, unknown[]]> = []
   const chain: Record<string, unknown> = {}
-  for (const m of ['select', 'like', 'gte', 'eq', 'range']) {
+  let page = 0
+  for (const m of ['select', 'like', 'gte', 'eq', 'range', 'order']) {
     chain[m] = (...args: unknown[]) => {
       calls.push([m, args])
       return chain
     }
   }
-  chain.then = (onF: (r: unknown) => unknown) => onF({ data: result.data ?? null, count: result.count ?? null, error: result.error ?? null })
+  chain.then = (onF: (r: unknown) => unknown) =>
+    onF({ data: result.pages ? (result.pages[page++] ?? []) : (result.data ?? null), count: result.count ?? null, error: result.error ?? null })
   const db = { from: (t: string) => (calls.push(['from', [t]]), chain) } as never
   return { db, calls }
 }
@@ -29,8 +31,16 @@ describe('getMonthDiagramSpendUsd', () => {
     expect(calls).toContainEqual(['gte', ['created_at', '2026-12-31T15:00:00.000Z']])
   })
 
-  it('1000 行ちょうどなら超えたとみなす', async () => {
-    const { db } = fakeDb({ data: Array.from({ length: 1000 }, () => ({ estimated_cost: 0 })) })
+  it('1000 行を超えても頁を分けて全部足す（月の途中で止まらない）', async () => {
+    const full = Array.from({ length: 1000 }, () => ({ estimated_cost: 0.001 }))
+    const { db, calls } = fakeDb({ pages: [full, full, [{ estimated_cost: 0.5 }]] })
+    expect(await getMonthDiagramSpendUsd(db)).toBeCloseTo(2.5)
+    expect(calls.filter(([m]) => m === 'range').map(([, a]) => a)).toEqual([[0, 999], [1000, 1999], [2000, 2999]])
+  })
+
+  it('2万行を超えて数え切れないときは超えたとみなす', async () => {
+    const full = Array.from({ length: 1000 }, () => ({ estimated_cost: 0 }))
+    const { db } = fakeDb({ pages: Array.from({ length: 20 }, () => full) })
     expect(await getMonthDiagramSpendUsd(db)).toBe(Number.POSITIVE_INFINITY)
   })
 

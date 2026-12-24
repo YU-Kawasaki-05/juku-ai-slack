@@ -28,7 +28,9 @@ export function escapeXml(s: string): string {
   return s
     // XML に入れられない制御文字を落とす（改行とタブは空白に）
     .replace(/[\t\n\r]/g, ' ')
-    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[\u0000-\u001f\u007f\ufffe\uffff]/g, '')
+    // 対になっていないサロゲート（XML に入れられない）
+    .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

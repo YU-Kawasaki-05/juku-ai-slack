@@ -148,12 +148,13 @@ class Parser {
     if (depth > EXPR_MAX_DEPTH) throw new ExprError('式の入れ子が深すぎる')
   }
 
+  // depth はかっこ・関数の呼び出し・単項演算子が重なった段数（＝実際の再帰の深さ）。演算子の優先順位の段では増やさない
   private expr(depth: number): Node {
     this.guard(depth)
-    let node = this.term(depth + 1)
+    let node = this.term(depth)
     for (let t = this.peek(); t?.kind === 'op' && (t.op === '+' || t.op === '-'); t = this.peek()) {
       this.pos++
-      node = { t: 'bin', op: t.op, a: node, b: this.term(depth + 1) }
+      node = { t: 'bin', op: t.op, a: node, b: this.term(depth) }
     }
     return node
   }
@@ -163,16 +164,15 @@ class Parser {
   }
 
   private term(depth: number): Node {
-    this.guard(depth)
-    let node = this.unary(depth + 1)
+    let node = this.unary(depth)
     for (;;) {
       const t = this.peek()
       if (t?.kind === 'op' && (t.op === '*' || t.op === '/')) {
         this.pos++
-        node = { t: 'bin', op: t.op, a: node, b: this.unary(depth + 1) }
+        node = { t: 'bin', op: t.op, a: node, b: this.unary(depth) }
       } else if (this.startsPrimary(t)) {
         // 省略された掛け算（2x・3(x+1)・2sin(x)）
-        node = { t: 'bin', op: '*', a: node, b: this.power(depth + 1) }
+        node = { t: 'bin', op: '*', a: node, b: this.power(depth) }
       } else {
         return node
       }
@@ -187,12 +187,11 @@ class Parser {
       const a = this.unary(depth + 1)
       return t.op === '-' ? { t: 'neg', a } : a
     }
-    return this.power(depth + 1)
+    return this.power(depth)
   }
 
   private power(depth: number): Node {
-    this.guard(depth)
-    const base = this.primary(depth + 1)
+    const base = this.primary(depth)
     const t = this.peek()
     if (t?.kind === 'op' && t.op === '^') {
       this.pos++
@@ -203,7 +202,6 @@ class Parser {
   }
 
   private primary(depth: number): Node {
-    this.guard(depth)
     const t = this.peek()
     if (!t) throw new ExprError('式が途中で終わっている')
     this.pos++

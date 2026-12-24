@@ -96,9 +96,14 @@ describe('renderPlotSvg', () => {
     expect(svg).toMatch(/text-anchor="end" fill="#222222">外れ値 106</)
   })
 
-  it('制御文字は落とす', () => {
-    const svg = renderPlotSvg(fig({ kind: 'plot', xRange: [0, 1], yRange: [0, 1], texts: [{ x: 0.5, y: 0.5, text: 'a\u0000b\u0007c' }] }))
-    expect(svg).toContain('>abc<')
+  it('制御文字・XML に入れられない文字は落とす', () => {
+    const svg = renderPlotSvg(fig({ kind: 'plot', xRange: [0, 1], yRange: [0, 1], texts: [{ x: 0.5, y: 0.5, text: 'a\u0000b\u0007c\uffffd\ud800e' }] }))
+    expect(svg).toContain('>abcde<')
+  })
+
+  it('XML に入れられない文字を含むラベルでも PNG にできる', async () => {
+    const svg = renderPlotSvg(fig({ kind: 'plot', xRange: [0, 1], yRange: [0, 1], title: 'x\uffff\ufffey' }))
+    await expect(renderSvgToPng(svg)).resolves.toBeInstanceOf(Buffer)
   })
 })
 

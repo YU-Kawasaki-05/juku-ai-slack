@@ -8,21 +8,30 @@
 import type { ServerDb } from '@shared/types/db'
 import { jstMonthStartIso } from '@features/usage-logs'
 
-/** PostgREST が1回で返す行数の上限。ちょうどこの数なら、まだ先があるとみなす */
+/** PostgREST が1回で返す行数の上限。この大きさで頁を分けて全部読む */
 const PAGE = 1000
+/** 読む頁の上限（2万行）。これを超えたら数え切れないので「超えた」とみなす */
+const MAX_PAGES = 20
 
 export const DIAGRAM_USAGE_PATTERN = '%-diagram-%'
 
 export async function getMonthDiagramSpendUsd(db: ServerDb, nowMs: number = Date.now()): Promise<number | null> {
-  const { data, error } = await db
-    .from('ai_usage_logs')
-    .select('estimated_cost')
-    .like('message_ts', DIAGRAM_USAGE_PATTERN)
-    .gte('created_at', jstMonthStartIso(new Date(nowMs)))
-    .range(0, PAGE - 1)
-  if (error || !data) return null
-  if (data.length >= PAGE) return Number.POSITIVE_INFINITY
-  return data.reduce((sum, row) => sum + Number(row.estimated_cost ?? 0), 0)
+  const since = jstMonthStartIso(new Date(nowMs))
+  let sum = 0
+  // 図が「入」だと答えのたびに判断の行が1行増えるので、1頁（1000行）では月の途中で足りなくなる。頁を分けて全部足す
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const { data, error } = await db
+      .from('ai_usage_logs')
+      .select('estimated_cost')
+      .like('message_ts', DIAGRAM_USAGE_PATTERN)
+      .gte('created_at', since)
+      .order('id', { ascending: true })
+      .range(page * PAGE, page * PAGE + PAGE - 1)
+    if (error || !data) return null
+    sum += data.reduce((s, row) => s + Number(row.estimated_cost ?? 0), 0)
+    if (data.length < PAGE) return sum
+  }
+  return Number.POSITIVE_INFINITY
 }
 
 /** このスレッドで描く役を呼んだ回数（1回目の描画の行の数） */

@@ -87,6 +87,12 @@ describe('compileExpr: 不正な式は例外', () => {
     expect(() => compileExpr('x+'.repeat(EXPR_MAX_LENGTH) + 'x')).toThrow(ExprError)
   })
 
+  it('ふつうの入れ子（かっこ6重・関数の中のかっこ）は通る', () => {
+    expect(compileExpr('sqrt(1-(x/(2*(1+(x-1)))))')(1)).toBeCloseTo(Math.sqrt(0.5))
+    expect(compileExpr('((((((x))))))')(3)).toBe(3)
+    expect(compileExpr('('.repeat(30) + 'x' + ')'.repeat(30))(2)).toBe(2)
+  })
+
   it('入れ子が深すぎる式', () => {
     expect(() => compileExpr('('.repeat(60) + 'x' + ')'.repeat(60))).toThrow(ExprError)
   })

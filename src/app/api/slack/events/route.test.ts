@@ -169,6 +169,15 @@ describe('POST /api/slack/events', () => {
     expect(mocks.processJob).toHaveBeenCalledOnce()
   })
 
+  it('図解の締め切りを、受信時刻から 240 秒後として processJob に渡す', async () => {
+    const before = Date.now()
+    await POST(signedRequest(messageEvent()))
+    await flushAfter()
+    const opts = mocks.processJob.mock.calls[0][2] as { diagramDeadlineMs: number }
+    expect(opts.diagramDeadlineMs).toBeGreaterThanOrEqual(before + 240_000)
+    expect(opts.diagramDeadlineMs).toBeLessThanOrEqual(Date.now() + 240_000)
+  })
+
   it('重複イベントはジョブ登録せず SLACK_EVENT_DUPLICATE(info) を記録（AC-01-04）', async () => {
     mocks.recordEventReceipt.mockResolvedValue('duplicate')
     const res = await POST(signedRequest(messageEvent()))
