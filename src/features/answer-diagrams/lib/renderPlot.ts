@@ -175,6 +175,18 @@ function curvePaths(points: Array<[number, number]>, f: Frame): string[] {
   return paths
 }
 
+/** 文字の幅のおおよそ（全角は1文字、半角は0.6文字） */
+function textWidth(text: string, size: number): number {
+  let w = 0
+  for (const ch of text) w += /[\u0000-\u00ff]/.test(ch) ? 0.6 : 1
+  return w * size
+}
+
+/** 右に置くと図の外にはみ出すラベルは、点の左側に置き直す */
+function placeRight(x: number, text: string, size: number, gap = 9): { x: number; anchor: string } {
+  return x + gap + textWidth(text, size) > WIDTH - 6 ? { x: x - gap, anchor: 'end' } : { x: x + gap, anchor: 'start' }
+}
+
 function haloText(x: number, y: number, text: string, opts: { color?: string; size?: number; anchor?: string } = {}): string {
   const size = opts.size ?? 18
   const anchor = opts.anchor ?? 'start'
@@ -214,7 +226,8 @@ export function renderPlotSvg(fig: PlotFigure): string {
 
   // 格子と目盛り（軸なしの図は既定で方眼も描かない）
   const showAxes = fig.axes !== false
-  const showGrid = fig.grid ?? showAxes
+  const onlyX = fig.axes === 'x'
+  const showGrid = fig.grid ?? (showAxes && !onlyX)
   const xTicks = fig.xTicks === 'pi' ? piTicks(x0, x1) : numberTicks(x0, x1)
   const yTicks = numberTicks(y0, y1)
   const axisY = y0 <= 0 && 0 <= y1 ? f.sy(0) : bottom
@@ -222,7 +235,7 @@ export function renderPlotSvg(fig: PlotFigure): string {
   if (showGrid) {
     out.push('<g stroke="#e3e6ea" stroke-width="1">')
     for (const t of xTicks) out.push(`<line x1="${n(f.sx(t.value))}" y1="${n(f.top)}" x2="${n(f.sx(t.value))}" y2="${n(bottom)}"/>`)
-    for (const t of yTicks) out.push(`<line x1="${n(f.left)}" y1="${n(f.sy(t.value))}" x2="${n(right)}" y2="${n(f.sy(t.value))}"/>`)
+    if (!onlyX) for (const t of yTicks) out.push(`<line x1="${n(f.left)}" y1="${n(f.sy(t.value))}" x2="${n(right)}" y2="${n(f.sy(t.value))}"/>`)
     out.push('</g>')
   }
   if (showAxes) drawAxes()
@@ -232,18 +245,20 @@ export function renderPlotSvg(fig: PlotFigure): string {
   out.push(
     `<line x1="${n(f.left)}" y1="${n(axisY)}" x2="${n(right + 14)}" y2="${n(axisY)}" stroke="#222222" stroke-width="2" marker-end="url(#arrow-black)"/>`,
   )
-  out.push(
-    `<line x1="${n(axisX)}" y1="${n(bottom)}" x2="${n(axisX)}" y2="${n(f.top - 10)}" stroke="#222222" stroke-width="2" marker-end="url(#arrow-black)"/>`,
-  )
+  if (!onlyX) {
+    out.push(
+      `<line x1="${n(axisX)}" y1="${n(bottom)}" x2="${n(axisX)}" y2="${n(f.top - 10)}" stroke="#222222" stroke-width="2" marker-end="url(#arrow-black)"/>`,
+    )
+  }
   out.push(haloText(right + 16, axisY + 6, fig.xLabel || 'x', { size: 18 }))
-  out.push(haloText(axisX + 8, f.top - 4, fig.yLabel || 'y', { size: 18 }))
+  if (!onlyX) out.push(haloText(axisX + 8, f.top - 4, fig.yLabel || 'y', { size: 18 }))
 
-  const originShown = x0 <= 0 && 0 <= x1 && y0 <= 0 && 0 <= y1
+  const originShown = !onlyX && x0 <= 0 && 0 <= x1 && y0 <= 0 && 0 <= y1
   for (const t of xTicks) {
     if (originShown && t.value === 0) continue
     out.push(haloText(f.sx(t.value), axisY + 22, t.label, { size: 15, anchor: 'middle', color: '#444444' }))
   }
-  for (const t of yTicks) {
+  for (const t of onlyX ? [] : yTicks) {
     if (originShown && t.value === 0) continue
     out.push(haloText(axisX - 8, f.sy(t.value) + 5, t.label, { size: 15, anchor: 'end', color: '#444444' }))
   }
@@ -348,7 +363,8 @@ export function renderPlotSvg(fig: PlotFigure): string {
     if (!s.label) continue
     const mx = (f.sx(s.from[0]) + f.sx(s.to[0])) / 2
     const my = (f.sy(s.from[1]) + f.sy(s.to[1])) / 2
-    out.push(haloText(mx + 8, my - 8, s.label, { size: 17, color: COLOR_HEX[s.color ?? 'black'] }))
+    const at = placeRight(mx, s.label, 17, 8)
+    out.push(haloText(at.x, my - 8, s.label, { size: 17, anchor: at.anchor, color: COLOR_HEX[s.color ?? 'black'] }))
   }
 
   // 点
@@ -358,12 +374,17 @@ export function renderPlotSvg(fig: PlotFigure): string {
     const cx = f.sx(p.x)
     const cy = f.sy(p.y)
     out.push(`<circle cx="${n(cx)}" cy="${n(cy)}" r="5.5" fill="${p.hollow ? '#ffffff' : hex}" stroke="${hex}" stroke-width="2.5"/>`)
-    if (p.label) out.push(haloText(cx + 9, cy - 9, p.label, { size: 17, color: hex }))
+    if (p.label) {
+      const at = placeRight(cx, p.label, 17)
+      out.push(haloText(at.x, cy - 9, p.label, { size: 17, anchor: at.anchor, color: hex }))
+    }
   }
 
   // 文字
   for (const t of fig.texts ?? []) {
-    out.push(haloText(f.sx(t.x), f.sy(t.y), t.text, { size: 17, color: COLOR_HEX[t.color ?? 'black'] }))
+    const x = f.sx(t.x)
+    const anchor = x + textWidth(t.text, 17) > WIDTH - 6 ? 'end' : 'start'
+    out.push(haloText(anchor === 'end' ? WIDTH - 6 : x, f.sy(t.y), t.text, { size: 17, anchor, color: COLOR_HEX[t.color ?? 'black'] }))
   }
 
   out.push('</svg>')

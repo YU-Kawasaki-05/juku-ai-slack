@@ -105,8 +105,8 @@ export const plotFigureSchema = z
     polygons: z.array(polygonSchema).max(10).optional(),
     arcs: z.array(arcSchema).max(10).optional(),
     texts: z.array(textSchema).max(30).optional(),
-    /** false で軸・目盛り・原点を描かない（図形・力の図・樹形図など） */
-    axes: z.boolean().optional(),
+    /** false で軸・目盛り・原点を描かない（図形・力の図・樹形図など）。'x' は横の軸だけ（数直線・箱ひげ図） */
+    axes: z.union([z.boolean(), z.literal('x')]).optional(),
     /** false で方眼を描かない */
     grid: z.boolean().optional(),
   })

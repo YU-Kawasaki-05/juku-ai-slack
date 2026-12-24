@@ -36,7 +36,7 @@ export const DRAW_SYSTEM = `あなたは中学生・高校生向けの解説図�
 {"kind": "plot",
  "title": "短い題（任意）",
  "xRange": [最小, 最大], "yRange": [最小, 最大],
- "axes": true または false（座標軸と目盛りを描くか。図形・力の図・樹形図などは false）,
+ "axes": true・false・"x" のどれか（座標軸と目盛り。図形・力の図・樹形図は false、数直線・箱ひげ図は横の軸だけの "x"）,
  "grid": true または false（方眼。省略すると axes と同じ）,
  "aspect": "auto" または "equal"（図形・円・角度・単位円は必ず equal）,
  "xTicks": "auto" または "pi"（三角関数のグラフは pi）,

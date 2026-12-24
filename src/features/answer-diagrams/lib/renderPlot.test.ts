@@ -84,6 +84,18 @@ describe('renderPlotSvg', () => {
     expect(svg).not.toContain('NaN')
   })
 
+  it("横の軸だけ（axes: 'x'）は縦の軸・目盛り・原点を描かない", () => {
+    const svg = renderPlotSvg(fig({ kind: 'plot', axes: 'x', xRange: [60, 110], yRange: [0, 3] }))
+    expect(svg).toContain('>x<')
+    expect(svg).not.toContain('>y<')
+    expect(svg).not.toContain('>2.5<')
+  })
+
+  it('右端の点のラベルは左側に置き直す（図の外に切れない）', () => {
+    const svg = renderPlotSvg(fig({ kind: 'plot', xRange: [60, 110], yRange: [0, 3], points: [{ x: 108, y: 1.5, label: '外れ値 106' }] }))
+    expect(svg).toMatch(/text-anchor="end" fill="#222222">外れ値 106</)
+  })
+
   it('制御文字は落とす', () => {
     const svg = renderPlotSvg(fig({ kind: 'plot', xRange: [0, 1], yRange: [0, 1], texts: [{ x: 0.5, y: 0.5, text: 'a\u0000b\u0007c' }] }))
     expect(svg).toContain('>abc<')
