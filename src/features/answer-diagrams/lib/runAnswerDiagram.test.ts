@@ -31,6 +31,7 @@ const NOW = 1_000_000
 const config: DiagramConfig = {
   enabled: true,
   channelIds: null,
+  mode: 'auto',
   budgetUsd: 10,
   decideModel: 'gpt-5.6-luna',
   drawModel: 'gpt-5.6-terra',
@@ -82,6 +83,21 @@ describe('runAnswerDiagram: 呼ばない条件', () => {
     await runAnswerDiagram(db, { ...input, ...inputPatch }, { ...d, config: { ...config, ...configPatch } })
     expect(create).not.toHaveBeenCalled()
     expect(upload).not.toHaveBeenCalled()
+  })
+
+  it('mode が request で、頼んでいない質問なら LLM を呼ばず、🤔 も外さない', async () => {
+    const { create, upload, removeThinking, d } = deps({ status: 'skipped', reason: 'x', calls: [] })
+    await runAnswerDiagram(db, { ...input, question: '交点ってどこ？' }, { ...d, config: { ...config, mode: 'request' } })
+    expect(create).not.toHaveBeenCalled()
+    expect(upload).not.toHaveBeenCalled()
+    expect(removeThinking).not.toHaveBeenCalled()
+    expect(mocks.getMonthDiagramSpendUsd).not.toHaveBeenCalled()
+  })
+
+  it('mode が request でも、図を頼んだ質問なら呼ぶ', async () => {
+    const { create, d } = deps({ status: 'skipped', reason: 'x', calls: [] })
+    await runAnswerDiagram(db, input, { ...d, config: { ...config, mode: 'request' } })
+    expect(create).toHaveBeenCalledTimes(1)
   })
 
   it('月の上限に達していたら呼ばず、info を未解決1行で残す', async () => {

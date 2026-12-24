@@ -11,6 +11,7 @@ export interface DiagramEnv {
   DIAGRAMS_ENABLED?: string
   DIAGRAMS_CHANNEL_IDS?: string
   DIAGRAM_MONTHLY_BUDGET_USD?: string
+  DIAGRAM_MODE?: string
   LLM_MODEL_DIAGRAM?: string
   LLM_MODEL_COMPLEX?: string
   LLM_MODEL_DEFAULT?: string
@@ -21,6 +22,8 @@ export interface DiagramConfig {
   /** null は全チャンネル。配列ならそのチャンネルだけ */
   channelIds: string[] | null
   budgetUsd: number
+  /** 'auto' は必要なときに自動で描く。'request' は生徒が図を頼んだときだけ描く */
+  mode: 'auto' | 'request'
   /** 判断役（安いモデル・文字だけ） */
   decideModel: string | null
   /** 描く役と確かめ役（画像を読むので Vision のモデル）。無ければ描かない */
@@ -37,6 +40,7 @@ export function readDiagramConfig(e: DiagramEnv): DiagramConfig {
   return {
     enabled: (e.DIAGRAMS_ENABLED ?? '').trim() === 'true',
     channelIds: ids.length > 0 ? ids : null,
+    mode: (e.DIAGRAM_MODE ?? '').trim() === 'request' ? 'request' : 'auto',
     budgetUsd: Number.isFinite(budget) && budget >= 0 ? budget : DEFAULT_DIAGRAM_MONTHLY_BUDGET_USD,
     decideModel: pick(e.LLM_MODEL_DEFAULT),
     drawModel: pick(e.LLM_MODEL_DIAGRAM) ?? pick(e.LLM_MODEL_COMPLEX),

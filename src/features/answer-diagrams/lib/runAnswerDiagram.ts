@@ -90,6 +90,7 @@ export async function runAnswerDiagram(
     const config = deps.config ?? readDiagramConfig(env)
     if (!config.enabled) return
     if (config.channelIds && !config.channelIds.includes(input.channelId)) return
+    if (config.mode === 'request' && !looksLikeDiagramRequest(input.question)) return
     // 途中で切れた答えには図を添えない（切れた内容に合わせて描くと誤りになる）
     if (input.answerTruncated || !input.answer.trim()) return
 

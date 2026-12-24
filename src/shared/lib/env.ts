@@ -37,6 +37,7 @@ const envSchema = z.object({
   DIAGRAMS_ENABLED: z.string().optional(),
   DIAGRAMS_CHANNEL_IDS: z.string().optional(),
   DIAGRAM_MONTHLY_BUDGET_USD: z.string().optional(),
+  DIAGRAM_MODE: z.string().optional(),
   LLM_MODEL_DIAGRAM: z.string().optional(),
 
   // 保護者メール送信（FR-08 想定）。現時点でコード上の利用箇所はゼロのため optional。

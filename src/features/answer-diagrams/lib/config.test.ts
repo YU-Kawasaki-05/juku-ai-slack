@@ -9,6 +9,7 @@ describe('readDiagramConfig', () => {
     expect(readDiagramConfig({})).toEqual({
       enabled: false,
       channelIds: null,
+      mode: 'auto',
       budgetUsd: DEFAULT_DIAGRAM_MONTHLY_BUDGET_USD,
       decideModel: null,
       drawModel: null,
@@ -25,6 +26,18 @@ describe('readDiagramConfig', () => {
     ['', false],
   ])('DIAGRAMS_ENABLED=%j → %s', (v, expected) => {
     expect(readDiagramConfig({ DIAGRAMS_ENABLED: v }).enabled).toBe(expected)
+  })
+
+  it.each([
+    ['request', 'request'],
+    [' request ', 'request'],
+    ['auto', 'auto'],
+    ['REQUEST', 'auto'],
+    ['always', 'auto'],
+    ['', 'auto'],
+    [undefined, 'auto'],
+  ])('DIAGRAM_MODE=%j → %s（request 以外は auto）', (v, expected) => {
+    expect(readDiagramConfig({ DIAGRAM_MODE: v }).mode).toBe(expected)
   })
 
   it('チャンネルは空要素と空白を除く。空なら全チャンネル', () => {
