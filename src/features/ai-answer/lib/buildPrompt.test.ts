@@ -57,7 +57,7 @@ describe('buildPrompt', () => {
     for (const mode of ['direct', 'socratic', 'confirmation'] as const) {
       const { system } = buildPrompt({ mode, question: 'q', profileText: null, history: [] })
       expect(system).toContain('グラフ・図形・座標平面を、文字や記号')
-      expect(system).toContain('「図つき」「画像で」の解説も申し出ない')
+      expect(system).toContain('「図つき」「画像で」の解説を申し出ず、「図は描けない」とも断らない')
       expect(system).toContain('形は言葉と式で説明する')
     }
   })
