@@ -24,7 +24,7 @@ import { readDiagramConfig, type DiagramConfig } from './config'
 export const DIAGRAM_MAX_DRAWS_PER_THREAD = 4
 /** 投稿に残す時間。これを切ったら投稿しない */
 const POST_RESERVE_MS = 30_000
-export const DIAGRAM_NOTE = '（図はイメージです。数字や式は本文を正にしてね）'
+export const DIAGRAM_NOTE = '（図はイメージです。数字や式が違ったら、本文のほうを優先してね）'
 
 export interface RunAnswerDiagramInput {
   teamId: string
