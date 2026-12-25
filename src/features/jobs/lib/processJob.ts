@@ -45,6 +45,11 @@ export interface ProcessJobOptions {
   clock?: () => string
   addReactionFn?: typeof addReaction
   removeReactionFn?: typeof removeReaction
+  /**
+   * 答えのあとに図を作るときの締め切り（ms）。Slack のイベントから呼ぶときだけ渡す。
+   * 管理画面の再実行（実行時間の上限が違う）では渡さず、図を作らない
+   */
+  diagramDeadlineMs?: number
   notifyFailureFn?: typeof notifyAnswerFailure
 }
 
@@ -164,7 +169,11 @@ export async function processJob(
 
   // A-3: 生成済みの回答は attempt をまたいで持ち回す（リトライで LLM を再課金しない）。
   // execute が生成に成功した時点で ctx.resultText と jobs.result_text の両方に書き込む。
-  const ctx: ExecuteContext = { jobId, resultText: claimed.result_text ?? null }
+  const ctx: ExecuteContext = {
+    jobId,
+    resultText: claimed.result_text ?? null,
+    diagramDeadlineMs: options.diagramDeadlineMs,
+  }
 
   await safeSlackCall(() =>
     addReactionFn({ channel: payload.channelId, timestamp: payload.messageTs, name: THINKING_REACTION }),

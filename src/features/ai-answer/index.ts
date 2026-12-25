@@ -13,4 +13,5 @@ export type {
   LlmResult,
   LlmUsage,
   LlmRole,
+  LlmContentPart,
 } from './lib/llm/types'

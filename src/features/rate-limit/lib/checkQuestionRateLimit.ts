@@ -19,12 +19,13 @@ export interface RateLimitResult {
 }
 
 /**
- * ai_usage_logs には Tutor 応答のほかに Evaluator（`<ts>-eval`）とスレッド要約（`<ts>-summary`）の
+ * ai_usage_logs には Tutor 応答のほかに Evaluator（`<ts>-eval`）とスレッド要約（`<ts>-summary`）、
+ * 図解（`<ts>-diagram-<役>-<回>`）の
  * 行も入る。これらは生徒の質問ではなく 1 質問に付随する内部呼び出しなので、
  * 数に入れると実質 3〜4 回の質問で上限に達してしまう。message_ts のサフィックスで除外する
  * （logUsage が付ける命名規約。専用の usage_type 列は無い）。
  */
-const DERIVED_USAGE_SUFFIXES = ['%-eval', '%-summary'] as const
+const DERIVED_USAGE_SUFFIXES = ['%-eval', '%-summary', '%-diagram-%'] as const
 
 /**
  * 直近 1 時間の質問回数を数え、上限（RATE_LIMIT_QUESTIONS_PER_HOUR）に達しているか返す。

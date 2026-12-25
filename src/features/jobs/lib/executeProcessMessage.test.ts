@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   getEmbeddingClient: vi.fn(),
   processAttachments: vi.fn(),
   checkQuestionRateLimit: vi.fn(),
+  runAnswerDiagram: vi.fn(),
 }))
 
 vi.mock('@features/thread-sessions', () => ({
@@ -54,6 +55,7 @@ vi.mock('@features/rag', async (importOriginal) => ({
 vi.mock('@features/image-attachments', () => ({ processAttachments: mocks.processAttachments }))
 vi.mock('@features/rate-limit', () => ({ checkQuestionRateLimit: mocks.checkQuestionRateLimit }))
 vi.mock('@shared/lib/slack/client', () => ({ postMessage: mocks.postMessage }))
+vi.mock('@features/answer-diagrams', () => ({ runAnswerDiagram: mocks.runAnswerDiagram }))
 
 import { executeProcessSlackMessage, TRUNCATED_ANSWER_NOTICE } from './executeProcessMessage'
 import { EmbeddingNotConfiguredError } from '@features/rag'
@@ -142,6 +144,37 @@ beforeEach(() => {
 })
 
 describe('executeProcessSlackMessage', () => {
+  it('図解: 締め切りが無い（管理画面の再実行など）ときは図を作らない', async () => {
+    await executeProcessSlackMessage(db, payload)
+    expect(mocks.runAnswerDiagram).not.toHaveBeenCalled()
+  })
+
+  it('図解: 締め切りがあれば、送った答えとその保存行の ts を渡して最後に呼ぶ', async () => {
+    await executeProcessSlackMessage(db, payload, { diagramDeadlineMs: 123_456 })
+    expect(mocks.runAnswerDiagram).toHaveBeenCalledTimes(1)
+    const [, arg] = mocks.runAnswerDiagram.mock.calls[0]
+    expect(arg).toMatchObject({
+      channelId: 'C1',
+      threadTs: '100.1',
+      messageTs: '100.1',
+      personId: payload.personId,
+      question: '二次方程式がわからない',
+      answer: '一緒に整理しよう',
+      answerTruncated: false,
+      storedAnswerText: '一緒に整理しよう',
+      answerMessageTs: '200.2',
+      imageDataUrls: [],
+      deadline: 123_456,
+    })
+    // 答えの投稿より後に呼ばれる
+    expect(mocks.postMessage.mock.invocationCallOrder[0]).toBeLessThan(mocks.runAnswerDiagram.mock.invocationCallOrder[0])
+  })
+
+  it('図解: 生成済みの答えを配信し直すだけのリトライでは図を作らない', async () => {
+    await executeProcessSlackMessage(db, payload, { resultText: '前に作った答え', diagramDeadlineMs: 123_456 })
+    expect(mocks.runAnswerDiagram).not.toHaveBeenCalled()
+  })
+
   it('メンション除去した質問で AI 応答を生成し Slack に返信する（AC-05-01）', async () => {
     await executeProcessSlackMessage(db, payload)
 

@@ -32,6 +32,14 @@ const envSchema = z.object({
   // Anthropic 直アダプタを使う場合のみ
   ANTHROPIC_API_KEY: z.string().min(1).optional(),
 
+  // 図解（answer-diagrams）。どれも任意の文字列として受け、解釈は readDiagramConfig が行う。
+  // ここで型を厳しくすると、値の書き間違い1つで env のパースが落ち、Slack 連携ごと止まるため
+  DIAGRAMS_ENABLED: z.string().optional(),
+  DIAGRAMS_CHANNEL_IDS: z.string().optional(),
+  DIAGRAM_MONTHLY_BUDGET_USD: z.string().optional(),
+  DIAGRAM_MODE: z.string().optional(),
+  LLM_MODEL_DIAGRAM: z.string().optional(),
+
   // メール送信（Resend。月次レポートの送付に使う。FR-08）。未設定でも他の機能は動くため optional。
   // 形式検証（min(1) / email）を付けない: 空文字や `Name <addr>` 形式で env のパースが落ちると
   // Slack 連携ごと 500 になり、生徒の質問に答えられなくなる。検証は使う側（resolveMailConfig）で行い、

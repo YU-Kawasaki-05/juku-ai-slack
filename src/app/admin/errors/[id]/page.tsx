@@ -129,7 +129,9 @@ export default async function ErrorDetailPage({
             </blockquote>
           ) : (
             <p className="text-sm text-muted-foreground">
-              返信なし（サイレント処理されたエラーです）
+              {log.error_code.startsWith('DIAGRAM_')
+                ? '返信なし（図解だけのエラーです。文字の答えは送信済みです）'
+                : '返信なし（サイレント処理されたエラーです）'}
             </p>
           )}
         </CardContent>

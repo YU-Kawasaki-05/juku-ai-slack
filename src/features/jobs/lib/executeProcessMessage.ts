@@ -42,6 +42,7 @@ import { checkQuestionRateLimit } from '@features/rate-limit'
 import { selectMode, generateAnswer, calculateCost, getLlmClient } from '@features/ai-answer'
 import type { TutorMode } from '@features/ai-answer'
 import { searchChunks, getEmbeddingClient, EmbeddingNotConfiguredError } from '@features/rag'
+import { runAnswerDiagram } from '@features/answer-diagrams'
 import type { ProcessSlackMessagePayload } from '../types'
 
 /** 出力トークン上限で切れたときに末尾に足す案内（A-15 / G-3） */
@@ -59,6 +60,8 @@ export interface ExecuteContext {
   jobId?: string
   /** 生成済みの回答本文。あれば再生成せず配信からやり直す */
   resultText?: string | null
+  /** 図解の締め切り（ms）。無ければ図を作らない（管理画面の再実行・答えの再配信だけのとき） */
+  diagramDeadlineMs?: number
 }
 
 /** 生成結果を jobs 行に退避する。失敗しても回答を止めない（ベストエフォート） */
@@ -70,12 +73,15 @@ async function persistResultText(db: ServerDb, jobId: string | undefined, text: 
   }
 }
 
-/** 回答を Slack に投稿し、履歴に残す（配信フェーズ。1ジョブにつき1回だけ通す） */
+/**
+ * 回答を Slack に投稿し、履歴に残す（配信フェーズ。1ジョブにつき1回だけ通す）。
+ * 戻り値は保存した行の message_ts（図を送れたら、この行の先頭に注記を足すために使う）
+ */
 async function deliverAnswer(
   db: ServerDb,
   payload: ProcessSlackMessagePayload,
   answerText: string,
-): Promise<void> {
+): Promise<string> {
   // T-0110: LLM は標準 Markdown（#, **, - など）や LaTeX（$...$ 等）混じりで返すことがあるため、
   // Slack mrkdwn に整形してから投稿する。
   // T-0195: 呼び出し順を escapeSlackText → formatForSlack に入れ替えた（旧順序から反転）。
@@ -90,6 +96,8 @@ async function deliverAnswer(
     threadTs: payload.threadTs,
   })
 
+  // AI 返信の ts（取得できれば）。無ければ元メッセージ ts に紐付けて衝突回避
+  const answerMessageTs = posted.ts || `${payload.messageTs}-ai`
   // 返信送信後の副作用はベストエフォート（ここで throw すると processJob が execute を
   // 再実行し二重返信になるため、失敗してもログのみで握りつぶす）
   try {
@@ -97,8 +105,7 @@ async function deliverAnswer(
       teamId: payload.teamId,
       channelId: payload.channelId,
       threadTs: payload.threadTs,
-      // AI 返信の ts（取得できれば）。無ければ元メッセージ ts に紐付けて衝突回避
-      messageTs: posted.ts || `${payload.messageTs}-ai`,
+      messageTs: answerMessageTs,
       personId: payload.personId,
       role: 'assistant',
       text: answerText,
@@ -106,6 +113,7 @@ async function deliverAnswer(
   } catch (e) {
     console.error('[executeProcessMessage] failed to persist assistant message:', e)
   }
+  return answerMessageTs
 }
 
 export async function executeProcessSlackMessage(
@@ -360,7 +368,7 @@ export async function executeProcessSlackMessage(
     latencyMs,
   })
 
-  await deliverAnswer(db, payload, answerText)
+  const answerMessageTs = await deliverAnswer(db, payload, answerText)
 
   // Evaluator（2エージェント構成）: 返信送信後に非同期で BKT を更新する。
   // BR-23-06: 失敗は AI 回答を妨げない（サイレントフェイル + ai_error_logs 記録）
@@ -371,6 +379,26 @@ export async function executeProcessSlackMessage(
   // person 不一致のスレッドでは要約しない（別生徒のセッションを混ぜない, BR-05-11）
   if (samePerson) {
     await runThreadSummary(db, payload, model, threadSummary, summarizedCount)
+  }
+
+  // 図解: 答え・評価・要約のあと、最後に図を作って送る。設定が「切」なら何もしない。
+  // runAnswerDiagram は例外を投げない（図の失敗で、送り済みの答えやジョブの状態を壊さない）
+  if (ctx.diagramDeadlineMs !== undefined) {
+    await runAnswerDiagram(db, {
+      teamId: payload.teamId,
+      channelId: payload.channelId,
+      threadTs: payload.threadTs,
+      messageTs: payload.messageTs,
+      personId: payload.personId,
+      question,
+      answer: result.text,
+      answerTruncated: Boolean(result.truncated),
+      storedAnswerText: answerText,
+      answerMessageTs,
+      imageDataUrls: promptImageDataUrls,
+      history,
+      deadline: ctx.diagramDeadlineMs,
+    })
   }
 }
 

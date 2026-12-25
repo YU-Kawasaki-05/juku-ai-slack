@@ -233,4 +233,11 @@ describe('deriveEventFacts', () => {
     expect(f.subtype).toBe('bot_message')
     expect(f.hasMention).toBe(true)
   })
+
+  it('bot_id が無くても、投稿者が Bot 自身（図解の画像など）なら自分の投稿として扱う', () => {
+    const own: SlackMessageEvent = { type: 'message', channel: 'C1', ts: '2', thread_ts: '1', user: BOT, text: '図にするとこんな感じだよ' }
+    expect(deriveEventFacts(own, BOT).hasBotId).toBe(true)
+    const student: SlackMessageEvent = { type: 'message', channel: 'C1', ts: '3', thread_ts: '1', user: 'U_STUDENT', text: 'ありがとう' }
+    expect(deriveEventFacts(student, BOT).hasBotId).toBe(false)
+  })
 })

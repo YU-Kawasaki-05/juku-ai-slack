@@ -26,6 +26,8 @@ export interface LlmGenerateParams {
   maxTokens?: number
   /** 省略時はプロバイダ既定 */
   temperature?: number
+  /** この1回の呼び出しのタイムアウト（ミリ秒）。省略時はクライアントの既定（60 秒） */
+  timeoutMs?: number
 }
 
 export interface LlmUsage {

@@ -86,6 +86,17 @@ describe('processJob', () => {
     killSwitch.isAIEnabled.mockResolvedValue(true)
   })
 
+  it('図解の締め切り（diagramDeadlineMs）を execute の ctx に渡す。渡さなければ undefined', async () => {
+    const seen: Array<number | undefined> = []
+    const execute = vi.fn(async (_db: unknown, _p: ProcessSlackMessagePayload, ctx: ExecuteContext) => {
+      seen.push(ctx.diagramDeadlineMs)
+    })
+    const { options } = makeOptions(execute)
+    await processJob(createMockDb({ maybeSingle: { data: claimedJob(), error: null } }), 'job1', { ...options, diagramDeadlineMs: 4242 })
+    await processJob(createMockDb({ maybeSingle: { data: claimedJob(), error: null } }), 'job2', options)
+    expect(seen).toEqual([4242, undefined])
+  })
+
   it('claim できない（既に処理済み）なら skipped（AC-04-04）', async () => {
     const db = createMockDb({ maybeSingle: { data: null, error: null } })
     const execute = vi.fn(async () => {})

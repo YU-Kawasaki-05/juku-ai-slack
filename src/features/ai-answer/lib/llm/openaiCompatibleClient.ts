@@ -119,13 +119,17 @@ export function createOpenAiCompatibleClient(opts: OpenAiCompatibleOptions): Llm
       ) as OpenAI.Chat.Completions.ChatCompletionMessageParam[]
 
       const send = (tokenParam: TokenParam) =>
-        client.chat.completions.create({
-          model: params.model,
-          messages,
-          // 上限パラメータ名はモデルによって排他（下記 preferredTokenParam のコメント参照）
-          ...(params.maxTokens === undefined ? {} : { [tokenParam]: params.maxTokens }),
-          temperature: params.temperature,
-        })
+        client.chat.completions.create(
+          {
+            model: params.model,
+            messages,
+            // 上限パラメータ名はモデルによって排他（下記 preferredTokenParam のコメント参照）
+            ...(params.maxTokens === undefined ? {} : { [tokenParam]: params.maxTokens }),
+            temperature: params.temperature,
+          },
+          // 図の処理は締め切りから逆算した短いタイムアウトを1回ごとに渡す
+          params.timeoutMs === undefined ? undefined : { timeout: params.timeoutMs },
+        )
 
       try {
         const first = tokenParamByModel.get(params.model) ?? preferredTokenParam(params.model)

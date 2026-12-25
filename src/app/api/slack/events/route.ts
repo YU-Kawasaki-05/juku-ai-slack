@@ -76,7 +76,11 @@ function describeTimestampSkew(timestamp: string | null): string {
   return ` (skew=${Math.round(Date.now() / 1000 - tsNum)}s)`
 }
 
+/** 図解（答えのあとの図）を終える締め切り。maxDuration（300 秒）から後片付けの分を引く */
+const DIAGRAM_BUDGET_MS = 240_000
+
 export async function POST(req: Request): Promise<NextResponse> {
+  const receivedAt = Date.now()
   const rawBody = await req.text()
   const signature = req.headers.get('x-slack-signature')
   const timestamp = req.headers.get('x-slack-request-timestamp')
@@ -316,7 +320,7 @@ export async function POST(req: Request): Promise<NextResponse> {
     // DEC-13: ACK 後に waitUntil 相当（after）でバックグラウンド処理
     // A-2: claim 失敗などの throw を握りつぶさず記録し、receipt に結果を残す
     safeAfter(db, 'process-job', async () => {
-      const result = await processJob(db, jobId)
+      const result = await processJob(db, jobId, { diagramDeadlineMs: receivedAt + DIAGRAM_BUDGET_MS })
       await markReceiptStatus(
         db,
         event_id,
