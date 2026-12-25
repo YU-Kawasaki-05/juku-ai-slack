@@ -36,6 +36,8 @@ export interface MockDbCalls {
   lt: Array<[string, unknown]>
   /** [column, value] の配列（.gt()） */
   gt: Array<[string, unknown]>
+  /** [column, pattern] の配列（.like()） */
+  like: Array<[string, string]>
   /** [column, ascending] の配列（.order()） */
   order: Array<[string, boolean | undefined]>
   /** [from, to] の配列（.range()） */
@@ -66,6 +68,7 @@ export function createMockDb(handlers: MockDbHandlers = {}) {
     neq: [],
     lt: [],
     gt: [],
+    like: [],
     order: [],
     range: [],
     rpc: [],
@@ -100,6 +103,10 @@ export function createMockDb(handlers: MockDbHandlers = {}) {
     }),
     gt: vi.fn((column: string, value: unknown) => {
       calls.gt.push([column, value])
+      return builder
+    }),
+    like: vi.fn((column: string, pattern: string) => {
+      calls.like.push([column, pattern])
       return builder
     }),
     delete: vi.fn(() => {
