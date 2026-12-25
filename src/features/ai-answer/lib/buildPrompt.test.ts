@@ -53,7 +53,7 @@ describe('buildPrompt', () => {
     }
   })
 
-  it('全モード共通で、グラフや図形を文字や記号で描かないよう指示する（図は別に画像で送る）', () => {
+  it('全モード共通で、グラフや図形を文字や記号で描かないよう指示する', () => {
     for (const mode of ['direct', 'socratic', 'confirmation'] as const) {
       const { system } = buildPrompt({ mode, question: 'q', profileText: null, history: [] })
       expect(system).toContain('グラフ・図形・座標平面を、文字や記号')
