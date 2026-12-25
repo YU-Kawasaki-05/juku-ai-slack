@@ -75,6 +75,17 @@ export class AiRateLimitedError extends AppError {
   }
 }
 
+/**
+ * AI プロバイダの残高切れ・利用上限（OpenAI の 429 insufficient_quota / OpenRouter・DeepSeek の 402）。
+ * 残高を足すまで直らないのでリトライしない。混雑の 429（AI_RATE_LIMITED）と分けるのは、
+ * 待てば直る混雑と違い、運用者がすぐ手を打つ必要がある（#alerts で原因を名指しする）ため
+ */
+export class AiQuotaExceededError extends AppError {
+  constructor(cause?: unknown) {
+    super('AI_QUOTA_EXCEEDED', 'error', 'AI provider quota or credit exhausted', cause, false)
+  }
+}
+
 export class AiTimeoutError extends AppError {
   constructor() {
     super('AI_TIMEOUT', 'error', 'AI response timed out')

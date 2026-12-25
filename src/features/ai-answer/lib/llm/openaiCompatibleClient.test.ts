@@ -28,6 +28,7 @@ vi.mock('openai', async (importOriginal) => {
 import OpenAI from 'openai'
 import {
   mapOpenAiError,
+  isQuotaExceeded,
   isTruncated,
   createOpenAiCompatibleClient,
   preferredTokenParam,
@@ -75,6 +76,40 @@ describe('mapOpenAiError', () => {
     expect((mapOpenAiError({ status: 429 }) as { code?: string }).code).toBe('AI_RATE_LIMITED')
   })
 
+  it('OpenAI の残高切れ（429 insufficient_quota）→ AI_QUOTA_EXCEEDED・リトライしない（DEC-26）', () => {
+    // openai v6 の APIError.generate と同じ経路で作る（本文の error.code / type が err.code / type に写る）
+    const err = OpenAI.APIError.generate(
+      429,
+      {
+        error: {
+          message: 'You exceeded your current quota, please check your plan and billing details.',
+          type: 'insufficient_quota',
+          code: 'insufficient_quota',
+        },
+      },
+      undefined,
+      new Headers(),
+    )
+    const mapped = mapOpenAiError(err) as { code?: string; retryable?: boolean; cause?: unknown }
+    expect(mapped.code).toBe('AI_QUOTA_EXCEEDED')
+    expect(mapped.retryable).toBe(false)
+    expect(mapped.cause).toBe(err)
+  })
+
+  it('402（OpenRouter・DeepSeek の残高不足）→ AI_QUOTA_EXCEEDED', () => {
+    expect((mapOpenAiError({ status: 402 }) as { code?: string }).code).toBe('AI_QUOTA_EXCEEDED')
+  })
+
+  it('混雑の 429（rate_limit_exceeded）は従来どおり AI_RATE_LIMITED（回帰）', () => {
+    const err = OpenAI.APIError.generate(
+      429,
+      { error: { message: 'Rate limit reached for requests', type: 'requests', code: 'rate_limit_exceeded' } },
+      undefined,
+      new Headers(),
+    )
+    expect((mapOpenAiError(err) as { code?: string }).code).toBe('AI_RATE_LIMITED')
+  })
+
   it('status 408 → AI_TIMEOUT', () => {
     expect((mapOpenAiError({ status: 408 }) as { code?: string }).code).toBe('AI_TIMEOUT')
   })
@@ -82,6 +117,32 @@ describe('mapOpenAiError', () => {
   it('その他 → AI_RESPONSE_FAILED', () => {
     expect((mapOpenAiError({ status: 500 }) as { code?: string }).code).toBe('AI_RESPONSE_FAILED')
     expect((mapOpenAiError(new Error('x')) as { code?: string }).code).toBe('AI_RESPONSE_FAILED')
+  })
+})
+
+describe('isQuotaExceeded（DEC-26）', () => {
+  it('429 で code / type / error.code / error.type のどれかが insufficient_quota なら true', () => {
+    expect(isQuotaExceeded({ status: 429, code: 'insufficient_quota' })).toBe(true)
+    expect(isQuotaExceeded({ status: 429, type: 'insufficient_quota' })).toBe(true)
+    expect(isQuotaExceeded({ status: 429, error: { code: 'insufficient_quota' } })).toBe(true)
+    expect(isQuotaExceeded({ status: 429, error: { type: 'insufficient_quota' } })).toBe(true)
+  })
+
+  it('429 で code が無くても、メッセージが残高切れの定型文なら true（保険）', () => {
+    expect(isQuotaExceeded({ status: 429, message: '429 You exceeded your current quota, please check your plan' })).toBe(true)
+  })
+
+  it('402 は true', () => {
+    expect(isQuotaExceeded({ status: 402 })).toBe(true)
+  })
+
+  it('429 以外では、メッセージに quota や credit の語があっても false（誤検知を防ぐ）', () => {
+    expect(isQuotaExceeded({ status: 500, message: 'insufficient_quota' })).toBe(false)
+    expect(isQuotaExceeded({ status: 400, code: 'insufficient_quota' })).toBe(false)
+    expect(isQuotaExceeded({ status: 429, message: 'Rate limit reached; credit usage high' })).toBe(false)
+    expect(isQuotaExceeded(new Error('quota'))).toBe(false)
+    expect(isQuotaExceeded(null)).toBe(false)
+    expect(isQuotaExceeded('insufficient_quota')).toBe(false)
   })
 })
 

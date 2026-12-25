@@ -26,6 +26,10 @@ describe('isSilentError', () => {
 
   it('returns false for user-facing codes', () => {
     expect(isSilentError('AI_RATE_LIMITED')).toBe(false)
+    // 残高切れも生徒に定型文を返す（DEC-26）。お金の事情は生徒に出さない
+    expect(isSilentError('AI_QUOTA_EXCEEDED')).toBe(false)
+    expect(getUserFacingMessage('AI_QUOTA_EXCEEDED')).toBe(USER_FACING_MESSAGES['AI_QUOTA_EXCEEDED'])
+    expect(getUserFacingMessage('AI_QUOTA_EXCEEDED')).not.toMatch(/残高|料金|お金|課金|OpenAI/)
     expect(isSilentError('CHANNEL_NOT_BOUND')).toBe(false)
   })
 
