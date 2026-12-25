@@ -53,6 +53,14 @@ describe('buildPrompt', () => {
     }
   })
 
+  it('全モード共通で、グラフや図形を文字や記号で描かないよう指示する（図は別に画像で送る）', () => {
+    for (const mode of ['direct', 'socratic', 'confirmation'] as const) {
+      const { system } = buildPrompt({ mode, question: 'q', profileText: null, history: [] })
+      expect(system).toContain('グラフ・図形・座標平面を、文字や記号')
+      expect(system).toContain('形は言葉と式で説明する')
+    }
+  })
+
   it('socratic は確認質問1問・末尾終了を指示（AC-05-03）', () => {
     const { system } = buildPrompt({ ...base, mode: 'socratic' })
     expect(system).toContain('1問だけ')

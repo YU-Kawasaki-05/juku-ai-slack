@@ -24,6 +24,8 @@ import { readDiagramConfig, type DiagramConfig } from './config'
 export const DIAGRAM_MAX_DRAWS_PER_THREAD = 4
 /** 投稿に残す時間。これを切ったら投稿しない */
 const POST_RESERVE_MS = 30_000
+/** Slack のファイルのタイトル。一言（caption）と同じ文にしない（同じ文が2回並ぶため・12/25 のテスト用チャンネルで確認） */
+export const DIAGRAM_FILE_TITLE = 'marubo の図'
 export const DIAGRAM_NOTE = '（図はイメージです。数字や式が違ったら、本文のほうを優先してね）'
 
 export interface RunAnswerDiagramInput {
@@ -178,7 +180,8 @@ export async function runAnswerDiagram(
       threadTs: input.threadTs,
       png: outcome.png,
       filename: 'marubo-diagram.png',
-      title: outcome.spec.caption.slice(0, 80),
+      // 一言（caption）は initialComment に出すので、タイトルに同じ文を入れると Slack で2回並ぶ。タイトルは固定の短い語にする
+      title: DIAGRAM_FILE_TITLE,
       altText: outcome.spec.altText,
       initialComment: `${escapeSlackText(outcome.spec.caption)}\n${DIAGRAM_NOTE}`,
     })

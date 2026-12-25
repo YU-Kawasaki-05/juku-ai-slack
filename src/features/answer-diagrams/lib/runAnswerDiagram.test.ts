@@ -20,7 +20,7 @@ vi.mock('./diagramBudget', () => ({
   countThreadDiagramDraws: mocks.countThreadDiagramDraws,
 }))
 
-import { runAnswerDiagram, DIAGRAM_NOTE, type RunAnswerDiagramInput, type RunAnswerDiagramDeps } from './runAnswerDiagram'
+import { runAnswerDiagram, DIAGRAM_NOTE, DIAGRAM_FILE_TITLE, type RunAnswerDiagramInput, type RunAnswerDiagramDeps } from './runAnswerDiagram'
 import type { DiagramConfig } from './config'
 import type { DiagramOutcome } from './createDiagram'
 import { SlackPostFailedError } from '@shared/lib/errors/AppError'
@@ -150,8 +150,11 @@ describe('runAnswerDiagram: 作れたとき', () => {
       { decide: 'gpt-5.6-luna', draw: 'gpt-5.6-terra' },
       expect.objectContaining({ deadline: input.deadline }),
     )
-    const up = upload.mock.calls[0] as unknown as [{ initialComment: string; threadTs: string; altText: string }]
+    const up = upload.mock.calls[0] as unknown as [{ initialComment: string; threadTs: string; altText: string; title: string }]
     expect(up[0].threadTs).toBe('100.1')
+    // 一言は initialComment に出すので、タイトルは別の固定の語（同じ文が2回並ばない）
+    expect(up[0].title).toBe(DIAGRAM_FILE_TITLE)
+    expect(up[0].initialComment).not.toContain(DIAGRAM_FILE_TITLE)
     expect(up[0].initialComment).not.toContain('<!channel>') // AI の一言は無害化する
     expect(up[0].initialComment).toContain(DIAGRAM_NOTE)
     expect(mocks.saveMessage).toHaveBeenCalledWith(
