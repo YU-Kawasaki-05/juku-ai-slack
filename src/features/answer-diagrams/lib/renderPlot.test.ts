@@ -136,6 +136,17 @@ describe('renderPlotSvg', () => {
     expect(off).toContain('marker-end="url(#arrow-black)"')
   })
 
+  it('ticks: false でも、数字を含むラベルがある図・aspect equal の図は目盛りを残す', () => {
+    const base = { kind: 'plot', xRange: [0, 10], yRange: [0, 10], ticks: false }
+    expect(renderPlotSvg(fig({ ...base, points: [{ x: 1, y: 1, label: '(1, 2)' }] }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, points: [{ x: 1, y: 1, label: '(１, ２)' }] }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, texts: [{ x: 1, y: 1, text: '25℃' }] }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, functions: [{ expr: 'x', label: 'y = 2x' }] }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, aspect: 'equal' }))).toContain('>5<')
+    const off = renderPlotSvg(fig({ ...base, points: [{ x: 1, y: 1, label: '平衡' }], texts: [{ x: 2, y: 2, text: '気体' }], functions: [{ expr: 'x', label: '蒸気圧曲線' }] }))
+    expect(off).not.toContain('>5<')
+  })
+
   it('ticks を省くと従来どおり描く（同じ SVG）', () => {
     const base = { kind: 'plot', xRange: [-3, 3], yRange: [-2, 5], functions: [{ expr: 'x^2' }] }
     expect(renderPlotSvg(fig({ ...base, ticks: true }))).toBe(renderPlotSvg(fig(base)))

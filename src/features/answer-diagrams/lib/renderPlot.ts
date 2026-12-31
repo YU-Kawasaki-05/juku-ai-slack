@@ -264,7 +264,11 @@ export function renderPlotSvg(fig: PlotFigure): string {
   // 格子と目盛り（軸なしの図は既定で方眼も描かない）
   const showAxes = fig.axes !== false
   const onlyX = fig.axes === 'x'
-  const showTicks = fig.ticks !== false
+  // ticks:false は数の無い概念グラフ用。数値ラベルがある図・等倍の図（図形・単位円）では目盛りが要るので、AI が false にしても残す
+  const hasDigitLabel = [...(fig.points ?? []).map((p) => p.label), ...(fig.texts ?? []).map((t) => t.text), ...(fig.functions ?? []).map((g) => g.label)].some(
+    (l) => l !== undefined && /[0-9０-９]/.test(l),
+  )
+  const showTicks = fig.ticks !== false || fig.aspect === 'equal' || hasDigitLabel
   const showGrid = fig.grid ?? (showAxes && !onlyX && showTicks)
   const xTicks = fig.xTicks === 'pi' ? piTicks(x0, x1) : numberTicks(x0, x1)
   const yTicks = numberTicks(y0, y1)
