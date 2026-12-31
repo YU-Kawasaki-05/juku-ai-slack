@@ -264,7 +264,18 @@ export function renderPlotSvg(fig: PlotFigure): string {
   // 格子と目盛り（軸なしの図は既定で方眼も描かない）
   const showAxes = fig.axes !== false
   const onlyX = fig.axes === 'x'
-  const showGrid = fig.grid ?? (showAxes && !onlyX)
+  // ticks:false は軸の量に値が無い概念グラフ用。座標 (数, 数) や等号のあるラベル、等倍の図（図形・単位円）では目盛りが要るので、AI が false にしても残す。「25℃」のような値だけのラベルでは戻さない
+  const coordOrEq = /[=＝]|[(（][^()（）]*[0-9０-９√][^()（）]*[,，、][^()（）]*[0-9０-９√][^()（）]*[)）]/
+  const needsTicks = [
+    fig.title,
+    ...(fig.points ?? []).map((p) => p.label),
+    ...(fig.texts ?? []).map((t) => t.text),
+    ...(fig.functions ?? []).map((g) => g.label),
+    ...(fig.segments ?? []).map((g) => g.label),
+    ...(fig.arcs ?? []).map((g) => g.label),
+  ].some((l) => l !== undefined && coordOrEq.test(l))
+  const showTicks = fig.ticks !== false || fig.aspect === 'equal' || needsTicks
+  const showGrid = fig.grid ?? (showAxes && !onlyX && showTicks)
   const xTicks = fig.xTicks === 'pi' ? piTicks(x0, x1) : numberTicks(x0, x1)
   const yTicks = numberTicks(y0, y1)
   const axisY = y0 <= 0 && 0 <= y1 ? f.sy(0) : bottom
@@ -297,12 +308,12 @@ export function renderPlotSvg(fig: PlotFigure): string {
   out.push(fixedText(right + 14, axisY - 10, fig.xLabel || 'x', { size: 18, anchor: 'end' }))
   if (!onlyX) out.push(fixedText(axisX + 8, f.top - 4, fig.yLabel || 'y', { size: 18 }))
 
-  const originShown = !onlyX && x0 <= 0 && 0 <= x1 && y0 <= 0 && 0 <= y1
-  for (const t of xTicks) {
+  const originShown = showTicks && !onlyX && x0 <= 0 && 0 <= x1 && y0 <= 0 && 0 <= y1
+  for (const t of showTicks ? xTicks : []) {
     if (originShown && t.value === 0) continue
     out.push(fixedText(f.sx(t.value), axisY + 22, t.label, { size: 15, anchor: 'middle', color: '#444444' }))
   }
-  for (const t of onlyX ? [] : yTicks) {
+  for (const t of onlyX || !showTicks ? [] : yTicks) {
     if (originShown && t.value === 0) continue
     out.push(fixedText(axisX - 8, f.sy(t.value) + 5, t.label, { size: 15, anchor: 'end', color: '#444444' }))
   }

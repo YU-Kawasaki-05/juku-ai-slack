@@ -123,6 +123,41 @@ describe('renderPlotSvg', () => {
     expect(svg).not.toContain('>2.5<')
   })
 
+  it('ticks: false は目盛りの数と原点の O を描かず、軸・軸の名前は残す', () => {
+    const base = { kind: 'plot', xLabel: '温度', yLabel: '圧力', xRange: [0, 10], yRange: [0, 10] }
+    const on = renderPlotSvg(fig(base))
+    expect(on).toContain('>5<')
+    expect(on).toContain('>O<')
+    const off = renderPlotSvg(fig({ ...base, ticks: false }))
+    expect(off).not.toMatch(/>\d+(\.\d+)?</)
+    expect(off).not.toContain('>O<')
+    expect(off).toContain('>温度<')
+    expect(off).toContain('>圧力<')
+    expect(off).toContain('marker-end="url(#arrow-black)"')
+  })
+
+  it('ticks: false でも、座標・等号のあるラベルと aspect equal の図は目盛りを残す。「25℃」だけなら戻さない', () => {
+    const base = { kind: 'plot', xRange: [0, 10], yRange: [0, 10], ticks: false }
+    expect(renderPlotSvg(fig({ ...base, points: [{ x: 1, y: 1, label: '(1, 2)' }] }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, points: [{ x: 1, y: 1, label: '（１，２）' }] }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, points: [{ x: 1, y: 1, label: '(√3, 0)' }] }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, functions: [{ expr: 'x', label: 'y = 2x' }] }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, title: 'v ＝ 2 + 3t' }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, texts: [{ x: 1, y: 1, text: 'x = 1' }] }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, segments: [{ from: [0, 0], to: [1, 1], label: 'v=3' }] }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, arcs: [{ center: [0, 0], r: 1, from: 0, to: 30, label: 'θ=30°' }] }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, aspect: 'equal' }))).toContain('>5<')
+    const off = renderPlotSvg(
+      fig({ ...base, title: '25℃の蒸気圧', points: [{ x: 1, y: 1, label: '25℃' }, { x: 2, y: 2, label: '平衡' }], texts: [{ x: 2, y: 2, text: '気体' }], functions: [{ expr: 'x', label: '蒸気圧曲線' }] }),
+    )
+    expect(off).not.toContain('>5<')
+  })
+
+  it('ticks を省くと従来どおり描く（同じ SVG）', () => {
+    const base = { kind: 'plot', xRange: [-3, 3], yRange: [-2, 5], functions: [{ expr: 'x^2' }] }
+    expect(renderPlotSvg(fig({ ...base, ticks: true }))).toBe(renderPlotSvg(fig(base)))
+  })
+
   it('右端の点のラベルは左側に置き直す（図の外に切れない）', () => {
     const svg = renderPlotSvg(fig({ kind: 'plot', xRange: [60, 110], yRange: [0, 3], points: [{ x: 108, y: 1.5, label: '外れ値 106' }] }))
     expect(svg).toMatch(/text-anchor="end" fill="#222222">外れ値 106</)
@@ -162,6 +197,12 @@ describe('plotFigureSchema', () => {
       expect(r.data.title).toBeUndefined()
       expect(r.data.points?.[0].label).toBeUndefined()
     }
+  })
+
+  it('ticks は真偽値だけ通し、省略もできる', () => {
+    expect(plotFigureSchema.safeParse({ kind: 'plot', xRange: [0, 1], yRange: [0, 1] }).success).toBe(true)
+    expect(plotFigureSchema.safeParse({ kind: 'plot', xRange: [0, 1], yRange: [0, 1], ticks: false }).success).toBe(true)
+    expect(plotFigureSchema.safeParse({ kind: 'plot', xRange: [0, 1], yRange: [0, 1], ticks: 'no' }).success).toBe(false)
   })
 
   it('範囲が逆・曲線が多すぎるものは通さない', () => {
