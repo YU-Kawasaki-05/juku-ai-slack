@@ -136,14 +136,20 @@ describe('renderPlotSvg', () => {
     expect(off).toContain('marker-end="url(#arrow-black)"')
   })
 
-  it('ticks: false でも、数字を含むラベルがある図・aspect equal の図は目盛りを残す', () => {
+  it('ticks: false でも、座標・等号のあるラベルと aspect equal の図は目盛りを残す。「25℃」だけなら戻さない', () => {
     const base = { kind: 'plot', xRange: [0, 10], yRange: [0, 10], ticks: false }
     expect(renderPlotSvg(fig({ ...base, points: [{ x: 1, y: 1, label: '(1, 2)' }] }))).toContain('>5<')
-    expect(renderPlotSvg(fig({ ...base, points: [{ x: 1, y: 1, label: '(１, ２)' }] }))).toContain('>5<')
-    expect(renderPlotSvg(fig({ ...base, texts: [{ x: 1, y: 1, text: '25℃' }] }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, points: [{ x: 1, y: 1, label: '（１，２）' }] }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, points: [{ x: 1, y: 1, label: '(√3, 0)' }] }))).toContain('>5<')
     expect(renderPlotSvg(fig({ ...base, functions: [{ expr: 'x', label: 'y = 2x' }] }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, title: 'v ＝ 2 + 3t' }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, texts: [{ x: 1, y: 1, text: 'x = 1' }] }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, segments: [{ from: [0, 0], to: [1, 1], label: 'v=3' }] }))).toContain('>5<')
+    expect(renderPlotSvg(fig({ ...base, arcs: [{ center: [0, 0], r: 1, from: 0, to: 30, label: 'θ=30°' }] }))).toContain('>5<')
     expect(renderPlotSvg(fig({ ...base, aspect: 'equal' }))).toContain('>5<')
-    const off = renderPlotSvg(fig({ ...base, points: [{ x: 1, y: 1, label: '平衡' }], texts: [{ x: 2, y: 2, text: '気体' }], functions: [{ expr: 'x', label: '蒸気圧曲線' }] }))
+    const off = renderPlotSvg(
+      fig({ ...base, title: '25℃の蒸気圧', points: [{ x: 1, y: 1, label: '25℃' }, { x: 2, y: 2, label: '平衡' }], texts: [{ x: 2, y: 2, text: '気体' }], functions: [{ expr: 'x', label: '蒸気圧曲線' }] }),
+    )
     expect(off).not.toContain('>5<')
   })
 
