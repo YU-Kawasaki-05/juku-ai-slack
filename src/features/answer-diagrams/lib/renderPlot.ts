@@ -264,7 +264,8 @@ export function renderPlotSvg(fig: PlotFigure): string {
   // 格子と目盛り（軸なしの図は既定で方眼も描かない）
   const showAxes = fig.axes !== false
   const onlyX = fig.axes === 'x'
-  const showGrid = fig.grid ?? (showAxes && !onlyX)
+  const showTicks = fig.ticks !== false
+  const showGrid = fig.grid ?? (showAxes && !onlyX && showTicks)
   const xTicks = fig.xTicks === 'pi' ? piTicks(x0, x1) : numberTicks(x0, x1)
   const yTicks = numberTicks(y0, y1)
   const axisY = y0 <= 0 && 0 <= y1 ? f.sy(0) : bottom
@@ -297,12 +298,12 @@ export function renderPlotSvg(fig: PlotFigure): string {
   out.push(fixedText(right + 14, axisY - 10, fig.xLabel || 'x', { size: 18, anchor: 'end' }))
   if (!onlyX) out.push(fixedText(axisX + 8, f.top - 4, fig.yLabel || 'y', { size: 18 }))
 
-  const originShown = !onlyX && x0 <= 0 && 0 <= x1 && y0 <= 0 && 0 <= y1
-  for (const t of xTicks) {
+  const originShown = showTicks && !onlyX && x0 <= 0 && 0 <= x1 && y0 <= 0 && 0 <= y1
+  for (const t of showTicks ? xTicks : []) {
     if (originShown && t.value === 0) continue
     out.push(fixedText(f.sx(t.value), axisY + 22, t.label, { size: 15, anchor: 'middle', color: '#444444' }))
   }
-  for (const t of onlyX ? [] : yTicks) {
+  for (const t of onlyX || !showTicks ? [] : yTicks) {
     if (originShown && t.value === 0) continue
     out.push(fixedText(axisX - 8, f.sy(t.value) + 5, t.label, { size: 15, anchor: 'end', color: '#444444' }))
   }

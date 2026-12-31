@@ -128,6 +128,8 @@ export const plotFigureSchema = z
     boxplots: z.array(boxplotSchema).max(4).optional(),
     /** false で軸・目盛り・原点を描かない（図形・力の図・樹形図など）。'x' は横の軸だけ（数直線・箱ひげ図） */
     axes: z.union([z.boolean(), z.literal('x')]).optional(),
+    /** false で目盛りの数と原点の O を描かない（軸・矢印・軸の名前は残す）。数が与えられていない理科の概念図用。省略は true */
+    ticks: z.boolean().optional(),
     /** false で方眼を描かない */
     grid: z.boolean().optional(),
   })
